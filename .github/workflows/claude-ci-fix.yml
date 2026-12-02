@@ -319,6 +319,8 @@ jobs:
                     if (!(pkg in b)) fail(k + " : nouveau paquet " + pkg + " refusé (seules les versions existantes peuvent changer)");
                     if (v !== b[pkg] && (typeof v !== "string" || !SEMVER.test(v))) fail(k + "." + pkg + " : version « " + v + " » refusée");
                   }
+                  // Retirer une dépendance (helmet, throttler...) : jamais une correction acceptable ici.
+                  for (const pkg of Object.keys(b)) if (!(pkg in a)) fail(k + " : suppression de " + pkg + " refusée");
                 }
                 // overrides : uniquement des paquets déjà présents dans l arbre, avec des versions du registre.
                 const inTree = new Set(Object.keys(lock.packages || {}).map((p) => p.split("node_modules/").pop()));
