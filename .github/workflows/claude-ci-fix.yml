@@ -7,7 +7,9 @@ name: Correction automatique de la CI (Claude)
 # Les échecs sur les PR ne sont pas concernés : la branche est en cours de travail.
 #
 # Sécurité : l'agent lit des logs non fiables (sorties de paquets tiers). Il n'a donc AUCUNE
-# commande shell et ne peut écrire que dans le projet, hors `.git/` : il lit, modifie des
+# commande shell, ne lit que le projet (hors `.git/`) et n'écrit que dans le projet (hors
+# `.git/` et des fichiers de configuration de Claude Code). Testé en local : Glob et Grep non
+# autorisés explicitement restent cantonnés au projet ; `/proc`, `..` et `/etc` sont refusés. il lit, modifie des
 # fichiers du projet et consulte deux sites en lecture seule, puis
 # écrit sa décision dans `.ci-failure/`. Les étapes suivantes, déterministes, contrôlent le
 # résultat (fichiers autorisés, absence de jeton) et créent le commit. Un second appel à
@@ -63,7 +65,7 @@ jobs:
       GIT_CONFIG_VALUE_1: "false"
       NPM_CONFIG_USERCONFIG: /dev/null
       RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
-      BRANCH: claude/ci-fix-${{ github.event.workflow_run.id || inputs.run_id }}-${{ github.run_attempt }}
+      BRANCH: claude/ci-fix-${{ github.event.workflow_run.id || inputs.run_id }}-${{ github.run_id }}-${{ github.run_attempt }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id || inputs.run_id }}
     steps:
       - name: Checkout du code
@@ -188,8 +190,8 @@ jobs:
             justifiée ou plus large que nécessaire. Écris en français.
           claude_args: |
             --max-turns 60
-            --allowedTools "Read,Glob,Grep,Edit(./**),Write(./**),WebFetch(domain:security-tracker.debian.org),WebFetch(domain:registry.npmjs.org)"
-            --disallowedTools "Bash,Read(./.git/**),Edit(./.git/**),Write(./.git/**),WebSearch,NotebookEdit,Task"
+            --allowedTools "Read(./**),Edit(./**),Write(./**),WebFetch(domain:security-tracker.debian.org),WebFetch(domain:registry.npmjs.org)"
+            --disallowedTools "Bash,Read(./.git/**),Edit(./.git/**),Write(./.git/**),Edit(./.claude/**),Write(./.claude/**),Edit(./.mcp.json),Write(./.mcp.json),Edit(./CLAUDE.md),Write(./CLAUDE.md),Edit(./CLAUDE.local.md),Write(./CLAUDE.local.md),WebSearch,NotebookEdit,Task"
 
       # À partir d'ici, plus d'agent : des contrôles et une publication déterministes.
       - name: Contrôles avant publication
@@ -218,6 +220,10 @@ jobs:
             echo "::error::Titre ou description manquant."; exit 1
           fi
 
+          # Aucun fichier ignoré par git ne doit apparaître : git status ne les montrerait pas
+          # (ex. .claude/settings.local.json), et l'agent n'a aucune raison d'en créer.
+          ignored=$(git status --porcelain --ignored --untracked-files=all | grep '^!! ' | sed -E 's/^!! //' | grep -v '^\.ci-failure/' || true)
+          if [ -n "$ignored" ]; then echo "::error::Fichiers ignorés créés pendant le diagnostic :"; echo "$ignored"; exit 1; fi
           changed=$(git status --porcelain --untracked-files=all | sed -E 's/^.. //; s/^"(.*)"$/\1/')
           if [ "$decision" = issue ] && [ -n "$changed" ]; then
             echo "::warning::Fichiers modifiés ignorés pour une issue :"; echo "$changed"; git checkout -- . ; git clean -fdq
@@ -226,7 +232,7 @@ jobs:
           if [ "$decision" = pr ]; then
             if [ -z "$changed" ]; then echo "::error::Décision « pr » sans aucun fichier modifié."; exit 1; fi
             # Une PR qui modifierait un workflow le ferait tourner avec les secrets du repo.
-            forbidden=$(echo "$changed" | grep -E '^\.github/(workflows|actions)/|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$' || true)
+            forbidden=$(echo "$changed" | grep -E '^\.github/(workflows|actions)/|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
             if [ -n "$forbidden" ]; then echo "::error::Fichiers interdits modifiés :"; echo "$forbidden"; exit 1; fi
             # Lockfile régénéré sans aucun script, pour chaque package.json modifié.
             dirs=""
@@ -265,6 +271,10 @@ jobs:
           { head -n1 .ci-failure/title.txt; echo; cat .ci-failure/body.md; } > "$RUNNER_TEMP/commit-msg"
           git commit -q -F "$RUNNER_TEMP/commit-msg"
           git log --stat -1
+          # Le second appel à l'action démarre dans ce dossier : il doit correspondre exactement au
+          # commit contrôlé, sans aucun fichier en plus (ignoré ou non).
+          git clean -ffdxq
+          if [ -n "$(git status --porcelain --ignored)" ]; then echo "::error::Dossier de travail non propre après le commit."; exit 1; fi
 
       # Second appel, sans aucune donnée non fiable à lire : deux commandes exactes, rien d'autre.
       - name: Publication de la PR
