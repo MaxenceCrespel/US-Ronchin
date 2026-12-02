@@ -347,7 +347,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     rarity: 'EPIC',
     title: "Le Survivant de l'Hiver",
     description:
-      '100% de présence validée par le coach aux entraînements de décembre et janvier',
+      "100% de présence validée par le coach aux entraînements de décembre et janvier (attribué à la fin de l'hiver)",
     emoji: '🥵',
   },
   {

@@ -24,6 +24,8 @@ import { StatsService } from '../stats/stats.service';
 import { PushNotificationsService } from '../push-notifications/push-notifications.service';
 import { getCurrentSeasonLabel, getSeasonBounds, isInSeason, previousSeasonLabel } from '../stats/season.util';
 import { NotificationCategory } from '../push-notifications/notification-category';
+import { parisToday } from '../common/utils/paris-time';
+import { survivedAWinter } from './survivant-hiver';
 
 /** What actually happened at training, not what the player declared beforehand. */
 function effectiveStatus(a: Attendance): AttendanceStatus | null {
@@ -39,11 +41,6 @@ function shiftDate(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00`);
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
-}
-
-function isDecemberOrJanuary(isoDate: string): boolean {
-  const month = isoDate.slice(5, 7);
-  return month === '12' || month === '01';
 }
 
 function daysBetween(isoDateA: string, isoDateB: string): number {
@@ -82,8 +79,8 @@ const MOIS_PARFAIT_MIN_OCCASIONS = 3;
  * (sniper, sharpshooter, goat, playmaker, elite_passer, postman, hot_head, card_collector,
  * banned, aigle_des_surfaces, specialiste — their condition resets every season), the ones
  * that can legitimately stop being true through normal play (presence streaks and
- * terminator are a CURRENT run, silent_hero ends with the first goal, taulier is a ratio,
- * survivant_hiver depends on today's date) and swiss_army, which is derived from the
+ * terminator are a CURRENT run, silent_hero ends with the first goal, taulier is a ratio)
+ * and swiss_army, which is derived from the
  * eligibility of all the others. A badge an admin granted by hand (UserBadge.manual) is
  * never revoked here either way. */
 const REVOCABLE_BADGE_KEYS = new Set([
@@ -128,6 +125,9 @@ const REVOCABLE_BADGE_KEYS = new Set([
   'beau_parleur',
   'invite_surprise',
   'mois_parfait',
+  // Only ever judged on a finished winter now — revocable so the ones handed out after the
+  // first December session (when it was still judged on the winter so far) go away.
+  'survivant_hiver',
   'veteran',
   'road_captain',
   'centurion',
@@ -425,15 +425,15 @@ export class BadgesService {
       }
 
       const today = new Date().toISOString().slice(0, 10);
-      const decJanSessions = allSessions.filter(
-        (s) => !s.cancelled && s.date <= today && isDecemberOrJanuary(s.date),
+      const hasSurvivantHiver = survivedAWinter(
+        allSessions,
+        new Set(
+          myAttendances
+            .filter((a) => a.actualStatus === AttendanceStatus.PRESENT)
+            .map((a) => a.trainingSessionId),
+        ),
+        parisToday(),
       );
-      const hasSurvivantHiver =
-        decJanSessions.length > 0 &&
-        decJanSessions.every((s) => {
-          const a = myAttendances.find((at) => at.trainingSessionId === s.id);
-          return a?.actualStatus === AttendanceStatus.PRESENT;
-        });
 
       const hasBeauParleur = myAttendances.some(
         (a) => a.status === AttendanceStatus.PRESENT && a.actualStatus === AttendanceStatus.ABSENT,
