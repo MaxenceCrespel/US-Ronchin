@@ -340,6 +340,14 @@ jobs:
                   }
                 };
                 walk(after.overrides, before.overrides, []);
+                // Retirer un override (qui force une version corrigée) est refusé, même imbriqué.
+                const removed = (b, a, path) => {
+                  for (const [pkg, v] of Object.entries(b || {})) {
+                    if (!a || !(pkg in a)) fail("overrides : suppression de " + [...path, pkg].join(" > ") + " refusée");
+                    if (v && typeof v === "object") removed(v, a[pkg], [...path, pkg]);
+                  }
+                };
+                removed(before.overrides, after.overrides, []);
               ' "$RUNNER_TEMP/pkg-before.json" "$f" "$RUNNER_TEMP/lock-before.json" "$f"
             done
             # Les lockfiles ne viennent jamais de l'agent : restaurés à l'état du commit, puis
@@ -426,16 +434,35 @@ jobs:
             --allowedTools "Bash(git push -u origin ${{ env.BRANCH }}),Bash(gh pr create --base main --label ci-auto-fix --fill)"
             --disallowedTools "Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,NotebookEdit,Task"
 
+      # La correction n'est pas publiée en PR : on garde le patch complet (fichiers nouveaux
+      # compris) en artefact du run, et le commentaire y renvoie.
+      - name: Patch de la correction non publiée
+        if: steps.check.outputs.decision == 'comment'
+        run: |
+          git add -N .
+          git diff --no-ext-diff --no-textconv > "$RUNNER_TEMP/correction.patch"
+          git diff --no-ext-diff --no-textconv --stat > "$RUNNER_TEMP/correction.stat"
+
+      - name: Artefact du patch
+        if: steps.check.outputs.decision == 'comment'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: correction-${{ env.RUN_ID }}
+          path: ${{ runner.temp }}/correction.patch
+          retention-days: 30
+
       - name: Commentaire sur la PR déjà ouverte
         if: steps.check.outputs.decision == 'comment'
         env:
           GH_TOKEN: ${{ github.token }}
           OPEN_PR: ${{ steps.open.outputs.pr }}
+          THIS_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           { echo "Nouvel échec de la pipeline sur \`main\` : $RUN_URL"; echo
-            echo "Une correction a été préparée mais pas publiée en PR, puisque celle-ci est encore ouverte :"; echo
+            echo "Une correction a été préparée mais pas publiée en PR, puisque celle-ci est encore ouverte."
+            echo "Patch complet : artefact \`correction-$RUN_ID\` du run $THIS_RUN (conservé 30 jours)."; echo
             echo "**$(head -n1 .ci-failure/title.txt)**"; echo; cat .ci-failure/body.md; echo
-            echo '```diff'; git diff --no-ext-diff --no-textconv --stat; echo '```'; } > "$RUNNER_TEMP/comment.md"
+            echo "<pre>"; sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' "$RUNNER_TEMP/correction.stat"; echo "</pre>"; } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$OPEN_PR" --body-file "$RUNNER_TEMP/comment.md"
 
       - name: Publication de l'issue
