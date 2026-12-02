@@ -64,6 +64,9 @@ jobs:
       GIT_CONFIG_KEY_1: core.fsmonitor
       GIT_CONFIG_VALUE_1: "false"
       NPM_CONFIG_USERCONFIG: /dev/null
+      # Liste blanche : les seuls chemins que l'agent peut modifier (fichiers d'exceptions,
+      # package.json existants, lockfiles régénérés, code applicatif). Tout le reste est refusé.
+      ALLOWED_PATHS: '^(\.trivyignore|\.github/scripts/check-audit\.py|package(-lock)?\.json|apps/(api|web)/package\.json|apps/(api|web)/src/.+)$'
       # Seul fichier de .github/ que l'agent peut toucher (fichier d'exceptions), ou vide.
       ALLOWED_GITHUB_FILE: ".github/scripts/check-audit.py"
       # Fichiers d'exceptions : « chemin<TAB>motif[<TAB>début de bloc] » ; seuls des ajouts de
@@ -190,7 +193,9 @@ jobs:
                - `.ci-failure/body.md` : lien du run en échec, cause, ce qui a été fait ou ce qui
                  est recommandé, les sources consultées, et ce que la CI de la PR doit confirmer.
 
-            Limites contrôlées automatiquement après toi (la PR serait refusée) : aucun fichier sous
+            Limites contrôlées automatiquement après toi (la PR serait refusée). Tu ne peux modifier
+            QUE : les fichiers d'exceptions cités plus haut, les `package.json` existants et le code
+            applicatif sous `src/`. En particulier : aucun fichier sous
             `.github/` (hors fichier d'exceptions), aucun test, aucun script de contrôle, aucune
             configuration TypeScript/ESLint/oxlint/Jest/Cypress, aucun `.npmrc`, `.gitignore`,
             `.gitattributes`, fichier de configuration Claude, aucun Dockerfile, fichier compose,
@@ -254,6 +259,9 @@ jobs:
             forbidden=$(echo "$changed" | grep -v -x -F -- "${ALLOWED_GITHUB_FILE:-//aucun//}" \
               | grep -E '^\.github/|(^|/)scripts/check-|\.(spec|test|e2e-spec|cy)\.[cm]?[jt]sx?$|(^|/)(test|cypress)/|(^|/)tsconfig[^/]*\.json$|(^|/)eslint\.config\.|(^|/)\.eslintrc|(^|/)\.oxlintrc|(^|/)(jest|vitest|cypress|playwright)\.config\.|(^|/)jest[^/]*\.json$|(^|/)Dockerfile[^/]*$|(^|/)[^/]*\.Dockerfile$|(^|/)docker-compose[^/]*\.ya?ml$|(^|/)nginx[^/]*\.conf$|(^|/)\.dockerignore$|(^|/)ecosystem\.config\.|(^|/)vercel\.json$|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
             if [ -n "$forbidden" ]; then echo "::error::Fichiers interdits modifiés :"; echo "$forbidden"; exit 1; fi
+            # Liste blanche : tout chemin qui n'y figure pas est refusé (déploiement, scripts, configs…).
+            outside=$(echo "$changed" | grep -v -E -- "$ALLOWED_PATHS" || true)
+            if [ -n "$outside" ]; then echo "::error::Fichiers hors de la liste autorisée :"; echo "$outside"; exit 1; fi
 
             # Fichiers d'exceptions : uniquement des ajouts, au format attendu, et (si un bloc est
             # précisé) à l'intérieur de ce bloc. On ne lit que l'intérieur des blocs du diff (après
