@@ -71,11 +71,23 @@ jobs:
       ALLOWED_GITHUB_FILE: ".github/scripts/check-audit.py"
       # Fichiers d'exceptions : « chemin<TAB>motif[<TAB>début de bloc] » ; seuls des ajouts de
       # commentaires et de lignes respectant le motif (dans le bloc, s'il est précisé) passent.
-      EXCEPTION_RULES: '.trivyignore\t^CVE-[0-9]{4}-[0-9]+$\n.github/scripts/check-audit.py\t^ *"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}",$\t^ACCEPTED_ADVISORIES'
+      EXCEPTION_RULES: '.trivyignore\t^CVE-[0-9]{4}-[0-9]+( +#.*)?$\n.github/scripts/check-audit.py\t^ *"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}",$\t^ACCEPTED_ADVISORIES'
       RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
       BRANCH: claude/ci-fix-${{ github.event.workflow_run.id || inputs.run_id }}-${{ github.run_id }}-${{ github.run_attempt }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id || inputs.run_id }}
     steps:
+      # Les entrées d'un lancement manuel sont des saisies libres : elles finissent dans des noms
+      # de branche et dans la liste d'outils du second appel, donc on les valide avant tout.
+      - name: Validation des entrées
+        env:
+          IN_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          IN_REF: ${{ inputs.ref || 'main' }}
+        run: |
+          if ! [[ "$IN_RUN_ID" =~ ^[0-9]+$ ]]; then echo "::error::run_id doit être numérique."; exit 1; fi
+          if ! [[ "$IN_REF" == main || "$IN_REF" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::ref doit valoir « main » ou un SHA de commit."; exit 1
+          fi
+
       - name: Checkout du code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
