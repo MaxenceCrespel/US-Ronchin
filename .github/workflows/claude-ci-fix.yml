@@ -9,9 +9,9 @@ name: Correction automatique de la CI (Claude)
 # Sécurité : l'agent lit des logs non fiables (sorties de paquets tiers). Il n'a donc AUCUNE
 # commande shell, ne lit que le projet (hors `.git/`) et n'écrit que dans le projet (hors
 # `.git/` et des fichiers de configuration de Claude Code). Testé en local : Glob et Grep non
-# autorisés explicitement restent cantonnés au projet ; `/proc`, `..` et `/etc` sont refusés. il lit, modifie des
-# fichiers du projet et consulte deux sites en lecture seule, puis
-# écrit sa décision dans `.ci-failure/`. Les étapes suivantes, déterministes, contrôlent le
+# autorisés explicitement restent cantonnés au projet ; `/proc`, `..` et `/etc` sont refusés.
+# Il lit et modifie des fichiers du projet, consulte deux sites en lecture seule, puis écrit
+# sa décision dans `.ci-failure/`. Les étapes suivantes, déterministes, contrôlent le
 # résultat (fichiers autorisés, absence de jeton) et créent le commit. Un second appel à
 # l'action, limité à deux commandes exactes, pousse la branche et ouvre la PR avec le jeton de
 # l'app Claude (avec le jeton par défaut, la PR ne déclencherait pas la CI).
@@ -231,8 +231,9 @@ jobs:
           fi
           if [ "$decision" = pr ]; then
             if [ -z "$changed" ]; then echo "::error::Décision « pr » sans aucun fichier modifié."; exit 1; fi
-            # Une PR qui modifierait un workflow le ferait tourner avec les secrets du repo.
-            forbidden=$(echo "$changed" | grep -E '^\.github/(workflows|actions)/|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
+            # Une PR qui modifierait un workflow le ferait tourner avec les secrets du repo. Tout .github/
+            # est interdit, sauf le fichier d'exceptions npm audit de Ronchin.
+            forbidden=$(echo "$changed" | grep -v -x '\.github/scripts/check-audit\.py' | grep -E '^\.github/|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
             if [ -n "$forbidden" ]; then echo "::error::Fichiers interdits modifiés :"; echo "$forbidden"; exit 1; fi
             # Lockfile régénéré sans aucun script, pour chaque package.json modifié.
             dirs=""
