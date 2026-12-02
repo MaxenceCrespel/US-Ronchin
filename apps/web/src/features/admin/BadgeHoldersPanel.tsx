@@ -140,8 +140,9 @@ export function BadgeHoldersPanel() {
       </CardContent>
 
       <Dialog open={activeBadge !== null} onOpenChange={(open) => !open && closeDialog()}>
-        <DialogContent className="max-w-xs">
-          <DialogHeader className="items-center text-center">
+        {/* Only the holder list scrolls: with a widely-held badge the actions below must stay reachable. */}
+        <DialogContent className="flex max-h-[85dvh] max-w-xs flex-col">
+          <DialogHeader className="shrink-0 items-center text-center">
             <div
               className={cn(
                 'mb-1 flex size-20 items-center justify-center rounded-full border-2 text-4xl',
@@ -159,7 +160,7 @@ export function BadgeHoldersPanel() {
             )}
             <DialogTitle>{activeBadge?.title}</DialogTitle>
           </DialogHeader>
-          <div className="flex flex-col gap-1">
+          <div className="-mx-2 flex min-h-0 flex-col gap-1 overflow-y-auto px-2">
             {activeBadge?.holders.length ? (
               activeBadge.holders.map((holder) => (
                 <div
@@ -197,7 +198,7 @@ export function BadgeHoldersPanel() {
               type="button"
               size="sm"
               variant="ghost"
-              className="text-destructive hover:text-destructive h-7 gap-1.5 self-center text-xs"
+              className="text-destructive hover:text-destructive h-7 shrink-0 gap-1.5 self-center text-xs"
               onClick={() => setConfirmingRevokeAll(true)}
             >
               <Trash2 className="size-3.5" />
@@ -205,7 +206,7 @@ export function BadgeHoldersPanel() {
             </Button>
           )}
 
-          <div className="flex flex-col gap-1.5 pt-2">
+          <div className="flex shrink-0 flex-col gap-1.5 pt-2">
             {addingHolder ? (
               <div className="flex items-center gap-1.5">
                 <Select value={pickedUserId} onValueChange={setPickedUserId}>

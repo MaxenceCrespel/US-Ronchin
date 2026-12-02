@@ -251,7 +251,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   {
     key: 'fair_play',
     category: 'RECOGNITION',
-    rarity: 'RARE',
+    rarity: 'COMMON',
     title: 'Le Fair-Play',
     description:
       'Voter pour l’homme du match sur au moins 90% des matchs où tu as toi-même joué (à partir de 3 matchs joués)',
@@ -326,7 +326,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   {
     key: 'beau_parleur',
     category: 'ATTENDANCE',
-    rarity: 'RARE',
+    rarity: 'COMMON',
     title: 'Le Beau Parleur',
     description:
       "Se déclarer présent à un entraînement... et ne jamais y avoir mis les pieds",
@@ -335,7 +335,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   {
     key: 'invite_surprise',
     category: 'ATTENDANCE',
-    rarity: 'RARE',
+    rarity: 'COMMON',
     title: "L'Invité Surprise",
     description:
       "Se déclarer absent (ou ne pas répondre) et débarquer quand même à l'entraînement",
@@ -381,7 +381,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     key: 'centurion',
     category: 'EXPERIENCE',
     rarity: 'EPIC',
-    title: 'Le Pilier',
+    title: 'Le Demi-Siècle',
     description: '50 matchs joués',
     emoji: '🏛️',
   },
@@ -389,7 +389,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     key: 'statue',
     category: 'EXPERIENCE',
     rarity: 'LEGENDARY',
-    title: 'La Statue du club',
+    title: 'Le Centurion',
     description: '100 matchs joués — on va te mettre une plaque',
     emoji: '🗿',
   },
@@ -415,7 +415,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     rarity: 'RARE',
     title: "L'Intérimaire",
     description:
-      "Jouer un match, être absent plus d'un mois complet, puis revenir sur la feuille de match",
+      "Jouer un match, être absent plus d'un mois complet pendant que l'équipe continue de jouer, puis revenir sur la feuille de match",
     emoji: '💼',
   },
   {
@@ -487,7 +487,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   {
     key: 'sang_froid',
     category: 'DISCIPLINE',
-    rarity: 'EPIC',
+    rarity: 'RARE',
     title: 'Sang-Froid',
     description: "20 matchs d'affilée sans le moindre carton",
     emoji: '🧊',
@@ -523,7 +523,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     category: 'CLEAN_SHEETS',
     rarity: 'LEGENDARY',
     title: 'L’Inébranlable',
-    description: '10 rencontres titulaire en défense sans encaisser de but',
+    description: '7 rencontres titulaire en défense sans encaisser de but',
     emoji: '🛡️',
   },
   {
@@ -531,7 +531,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     category: 'CLEAN_SHEETS',
     rarity: 'LEGENDARY',
     title: 'Le Cadenas',
-    description: '3 rencontres consécutives titulaire en défense sans encaisser de but',
+    description: '2 rencontres consécutives titulaire en défense sans encaisser de but',
     emoji: '🔒',
   },
   {
@@ -619,7 +619,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     category: 'CLEAN_SHEETS',
     rarity: 'LEGENDARY',
     title: 'Les Mains Légendaires',
-    description: '10 rencontres titulaire gardien sans encaisser de but',
+    description: '7 rencontres titulaire gardien sans encaisser de but',
     emoji: '🌟',
   },
   {
@@ -627,7 +627,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     category: 'CLEAN_SHEETS',
     rarity: 'LEGENDARY',
     title: 'Le Verrou',
-    description: '3 rencontres consécutives titulaire gardien sans encaisser de but',
+    description: '2 rencontres consécutives titulaire gardien sans encaisser de but',
     emoji: '🔐',
   },
   {
@@ -667,7 +667,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     category: 'CONTEXT',
     rarity: 'COMMON',
     title: 'Le Porte-Bonheur',
-    description: 'Être titulaire ou remplaçant lors de 3 victoires consécutives',
+    description: "Gagner 3 de tes matchs d'affilée (titulaire ou remplaçant)",
     emoji: '🍀',
   },
   {
@@ -675,7 +675,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     category: 'CONTEXT',
     rarity: 'RARE',
     title: 'Le Chat Noir',
-    description: 'Être titulaire ou remplaçant lors de 3 défaites consécutives',
+    description: "Perdre 3 de tes matchs d'affilée (titulaire ou remplaçant)",
     emoji: '🐈‍⬛',
   },
   {
@@ -710,7 +710,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     rarity: 'EPIC',
     title: "L'Équilibriste",
     description:
-      'Être titulaire ou remplaçant pour 1 victoire, 1 nul et 1 défaite sur 3 matchs consécutifs',
+      "Une victoire, un nul et une défaite sur 3 de tes matchs d'affilée (titulaire ou remplaçant)",
     emoji: '⚖️',
   },
   {
@@ -746,13 +746,13 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
     rarity: 'RARE',
     title: 'Le Polyvalent',
     description:
-      'Avoir joué au moins une fois à chacun des 4 postes (gardien, défense, milieu, attaque)',
+      'Avoir joué à au moins 3 postes différents (gardien, défense, milieu, attaque)',
     emoji: '🔀',
   },
   {
     key: 'metronome',
     category: 'SPECIAL',
-    rarity: 'EPIC',
+    rarity: 'RARE',
     title: 'Le Métronome',
     description: 'Une note moyenne d’au moins 6,5/10 sur l’ensemble de tes matchs notés',
     emoji: '🎻',

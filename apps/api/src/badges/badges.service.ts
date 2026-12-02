@@ -368,7 +368,7 @@ export class BadgesService {
       // were effectively multi-season, near-unreachable goals rather than real ones.
       const hasRoc = cleanSheetCount >= 2;
       const hasForteresse = cleanSheetCount >= 5;
-      const hasInebranlable = cleanSheetCount >= 10;
+      const hasInebranlable = cleanSheetCount >= 7;
 
       const goalkeeperCleanSheetCount = myComposition.filter((c) => {
         const m = c.match;
@@ -381,7 +381,7 @@ export class BadgesService {
       // Same lowered thresholds as hasRoc/hasForteresse/hasInebranlable above, same reason.
       const hasMainsOr = goalkeeperCleanSheetCount >= 2;
       const hasMainsDiamant = goalkeeperCleanSheetCount >= 5;
-      const hasMainsLegendaires = goalkeeperCleanSheetCount >= 10;
+      const hasMainsLegendaires = goalkeeperCleanSheetCount >= 7;
 
       const defenderStartCount = myComposition.filter(
         (c) => c.isStarter && c.position === PlayerPosition.DEFENDER && c.match?.status === 'PLAYED',
@@ -393,11 +393,16 @@ export class BadgesService {
       const starterMatchCount = myComposition.filter(
         (c) => c.isStarter && c.match?.status === 'PLAYED',
       ).length;
+      // Matches actually played — a convocation for an upcoming (or postponed) match isn't a
+      // match played yet. stats.matchesPlayed counts every composition, so the match-count
+      // badges (vétéran, taulier, routard, polyvalent...) read this instead.
+      const myPlayedCompositions = myComposition.filter((c) => c.match?.status === 'PLAYED');
+      const matchesPlayedCount = myPlayedCompositions.length;
 
       const positionsPlayed = new Set(
-        myComposition.map((c) => c.position).filter((p): p is PlayerPosition => !!p),
+        myPlayedCompositions.map((c) => c.position).filter((p): p is PlayerPosition => !!p),
       );
-      const hasPolyvalent = positionsPlayed.size >= 4;
+      const hasPolyvalent = positionsPlayed.size >= 3;
 
       const superSubCount = myComposition.filter(
         (c) => !c.isStarter && (goalsByMatch.get(c.matchId) ?? 0) > 0,
@@ -409,16 +414,23 @@ export class BadgesService {
       ).length;
       const hasImpactImmediat = impactImmediatCount > 0;
 
-      const awayCount = myComposition.filter((c) => c.match?.homeAway === 'AWAY').length;
+      const awayCount = myPlayedCompositions.filter((c) => c.match?.homeAway === 'AWAY').length;
 
-      const appearanceDates = myComposition
-        .map((c) => c.match)
-        .filter((m): m is Match => !!m && m.status === 'PLAYED')
-        .map((m) => m.date)
-        .sort();
+      // A month or more between two of the player's matches only counts as an absence if the
+      // team actually played without him in between — a gap in the calendar itself (no match
+      // for anyone) isn't him being away.
+      const myPlayedMatchIds = new Set(myPlayedCompositions.map((c) => c.matchId));
+      const teamMatchDatesWithoutMe = allMatches
+        .filter((m) => m.status === 'PLAYED' && !myPlayedMatchIds.has(m.id))
+        .map((m) => m.date);
+      const appearanceDates = myPlayedCompositions.map((c) => c.match!.date).sort();
       let hasInterimaire = false;
       for (let i = 1; i < appearanceDates.length; i++) {
-        if (daysBetween(appearanceDates[i - 1], appearanceDates[i]) >= 30) {
+        const [before, after] = [appearanceDates[i - 1], appearanceDates[i]];
+        if (
+          daysBetween(before, after) >= 30 &&
+          teamMatchDatesWithoutMe.some((d) => d > before && d < after)
+        ) {
           hasInterimaire = true;
           break;
         }
@@ -588,8 +600,8 @@ export class BadgesService {
       const hasAltruiste = maxAltruisteStreak >= 3;
       const hasSangFroid = maxNoCardStreak >= 20;
       const hasPanneSeche = maxPanneSecheStreak >= 10;
-      const hasCadenas = maxCadenasStreak >= 3;
-      const hasVerrou = maxGkCadenasStreak >= 3;
+      const hasCadenas = maxCadenasStreak >= 2;
+      const hasVerrou = maxGkCadenasStreak >= 2;
       const hasBoxToBox = boxToBoxCount > 0;
       const hasGardeDuCorps = maxBenchStreak >= 5;
 
@@ -682,7 +694,7 @@ export class BadgesService {
       const hasFairPlay =
         closedVoteMatches.length >= 3 && votedMatchCount / closedVoteMatches.length >= 0.9;
 
-      const hasTaulier = stats.matchesPlayed >= 10 && starterMatchCount / stats.matchesPlayed >= 0.8;
+      const hasTaulier = matchesPlayedCount >= 10 && starterMatchCount / matchesPlayedCount >= 0.8;
 
       const seasonsActive = new Set<string>();
       for (const m of playedMatches) {
@@ -786,16 +798,21 @@ export class BadgesService {
         pillar: stats.trainingsPresent >= 20,
         lifetime_member: stats.trainingsPresent >= 50,
         vest_forever: stats.trainingsPresent >= 75,
-        veteran: stats.matchesPlayed >= 15,
-        road_captain: stats.matchesPlayed >= 30,
-        centurion: stats.matchesPlayed >= 50,
-        statue: stats.matchesPlayed >= 100,
+        veteran: matchesPlayedCount >= 15,
+        road_captain: matchesPlayedCount >= 30,
+        centurion: matchesPlayedCount >= 50,
+        statue: matchesPlayedCount >= 100,
         first_yellow: stats.yellowCards >= 1,
         hot_head: seasonStats.yellowCards >= 5,
         card_collector: seasonStats.yellowCards >= 10,
         first_red: stats.redCards >= 1,
         banned: seasonStats.redCards >= 2,
-        silent_hero: stats.matchesPlayed >= 10 && stats.goals === 0 && stats.assists === 0,
+        silent_hero:
+          matchesPlayedCount >= 10 &&
+          stats.goals === 0 &&
+          stats.assists === 0 &&
+          stats.yellowCards === 0 &&
+          stats.redCards === 0,
         clean_sheet: hasCleanSheet,
         roc: hasRoc,
         forteresse: hasForteresse,
@@ -873,19 +890,19 @@ export class BadgesService {
         lifetime_member: { current: stats.trainingsPresent, target: 50 },
         vest_forever: { current: stats.trainingsPresent, target: 75 },
         stakhanoviste: { current: stats.trainingsPresent, target: 100 },
-        veteran: { current: stats.matchesPlayed, target: 15 },
-        road_captain: { current: stats.matchesPlayed, target: 30 },
-        centurion: { current: stats.matchesPlayed, target: 50 },
-        statue: { current: stats.matchesPlayed, target: 100 },
+        veteran: { current: matchesPlayedCount, target: 15 },
+        road_captain: { current: matchesPlayedCount, target: 30 },
+        centurion: { current: matchesPlayedCount, target: 50 },
+        statue: { current: matchesPlayedCount, target: 100 },
         hot_head: { current: seasonStats.yellowCards, target: 5 },
         card_collector: { current: seasonStats.yellowCards, target: 10 },
         banned: { current: seasonStats.redCards, target: 2 },
         roc: { current: cleanSheetCount, target: 2 },
         forteresse: { current: cleanSheetCount, target: 5 },
-        inebranlable: { current: cleanSheetCount, target: 10 },
+        inebranlable: { current: cleanSheetCount, target: 7 },
         mains_or: { current: goalkeeperCleanSheetCount, target: 2 },
         mains_diamant: { current: goalkeeperCleanSheetCount, target: 5 },
-        mains_legendaires: { current: goalkeeperCleanSheetCount, target: 10 },
+        mains_legendaires: { current: goalkeeperCleanSheetCount, target: 7 },
         veteran_defense: { current: defenderStartCount, target: 15 },
         cadre_defensif: { current: defenderStartCount, target: 30 },
         legende_arriere_garde: { current: defenderStartCount, target: 50 },
@@ -901,11 +918,11 @@ export class BadgesService {
         pere_noel: { current: maxAssistStreak, target: 5 },
         sang_froid: { current: maxNoCardStreak, target: 20 },
         panne_seche: { current: maxPanneSecheStreak, target: 10 },
-        cadenas: { current: maxCadenasStreak, target: 3 },
-        verrou: { current: maxGkCadenasStreak, target: 3 },
+        cadenas: { current: maxCadenasStreak, target: 2 },
+        verrou: { current: maxGkCadenasStreak, target: 2 },
         chat_noir: { current: maxLossStreak, target: 3 },
         porte_bonheur: { current: maxWinStreak, target: 3 },
-        polyvalent: { current: positionsPlayed.size, target: 4 },
+        polyvalent: { current: positionsPlayed.size, target: 3 },
         freres_darmes: {
           current: Math.max(0, ...[...scorerMatchesByAssistTarget.values()].map((s) => s.size)),
           target: 2,
@@ -914,7 +931,7 @@ export class BadgesService {
         // rate, vote rate), not a raw count, so current/target here read as "63/80" meaning
         // 63% of the way to the 80% bar, not 63 of 80 matches.
         taulier: {
-          current: stats.matchesPlayed > 0 ? Math.round((starterMatchCount / stats.matchesPlayed) * 100) : 0,
+          current: matchesPlayedCount > 0 ? Math.round((starterMatchCount / matchesPlayedCount) * 100) : 0,
           target: 80,
         },
         fair_play: {
