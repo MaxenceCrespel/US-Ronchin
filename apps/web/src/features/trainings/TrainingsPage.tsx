@@ -2429,12 +2429,15 @@ function TrainingRankingCard() {
             </p>
           ) : (
             <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-              <table className="w-full min-w-[420px] text-sm">
+              <table className="w-full min-w-[460px] text-sm">
                 <thead>
                   <tr className="text-muted-foreground text-left text-xs">
                     <th className="py-1 pr-2">#</th>
                     <th className="py-1 pr-2">Joueur</th>
                     <th className="py-1 pr-2 text-right">Pts</th>
+                    <th className="py-1 pr-2 text-right" title="Points par entraînement">
+                      Pts/J
+                    </th>
                     <th className="py-1 pr-2 text-right">J</th>
                     <th className="py-1 pr-2 text-right">V</th>
                     <th className="py-1 pr-2 text-right">N</th>
@@ -2452,6 +2455,9 @@ function TrainingRankingCard() {
                         {entry.firstName} {entry.lastName}
                       </td>
                       <td className="py-1 pr-2 text-right font-semibold">{entry.points}</td>
+                      <td className="py-1 pr-2 text-right tabular-nums">
+                        {formatPointsPerSession(entry.points, entry.sessionsPlayed)}
+                      </td>
                       <td className="text-muted-foreground py-1 pr-2 text-right">
                         {entry.sessionsPlayed}
                       </td>
@@ -2467,6 +2473,15 @@ function TrainingRankingCard() {
       </CardContent>
     </Card>
   )
+}
+
+/** Average points per scored session, one decimal ("4,3") — "–" before any session. */
+function formatPointsPerSession(points: number, sessionsPlayed: number) {
+  if (sessionsPlayed === 0) return '–'
+  return (points / sessionsPlayed).toLocaleString('fr-FR', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })
 }
 
 /** Green up / red down arrow next to a ranking position, with the number of places moved

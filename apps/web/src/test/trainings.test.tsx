@@ -117,5 +117,9 @@ describe('trainings — management dialog', () => {
     await user.click(screen.getByRole('button', { name: /Classement des matchs d'entraînement/ }))
     await settle()
     expect(fakeApi.called('GET', /training-ranking/).length).toBeGreaterThan(0)
+    // Points per training: 30 pts / 10 séances, 23 pts / 8 séances.
+    const table = within((await screen.findByText('Pts/J')).closest('table')!)
+    expect(within(table.getByText('First3 Last3').closest('tr')!).getByText('3,0')).toBeInTheDocument()
+    expect(within(table.getByText('First9 Last9').closest('tr')!).getByText('2,9')).toBeInTheDocument()
   })
 })
