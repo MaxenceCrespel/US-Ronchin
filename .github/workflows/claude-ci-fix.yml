@@ -1,0 +1,166 @@
+name: Correction automatique de la CI (Claude)
+
+# Quand la pipeline principale échoue sur `main` (passage nocturne ou push), Claude lit les
+# logs des jobs en échec et ouvre une PR : soit un correctif, soit une exception documentée
+# quand aucun correctif n'existe encore. Il n'y a jamais de push direct sur `main` : la PR
+# passe par la CI complète et la relecture IA, et c'est toi qui fusionnes.
+# Les échecs sur les PR ne sont pas concernés : la branche est en cours de travail.
+#
+# Lancement manuel possible (Actions → ce workflow → Run workflow) pour rejouer un ancien
+# échec : `run_id` est l'identifiant du run en échec, `ref` le commit à partir duquel
+# travailler (par défaut `main`).
+
+on:
+  workflow_run:
+    workflows: ["Pipeline CI/CD Ronchin US App"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Identifiant du run en échec à analyser"
+        required: true
+      ref:
+        description: "Commit ou branche de départ (par défaut : main)"
+        required: false
+        default: main
+
+# Un seul diagnostic à la fois, sans jamais en interrompre un en cours.
+concurrency:
+  group: claude-ci-fix
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       contains(fromJSON('["schedule","push"]'), github.event.workflow_run.event))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+      id-token: write
+    # Même base que Linter-and-Tests, pour que Claude puisse lancer les tests avant de proposer.
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: ronchin
+          POSTGRES_PASSWORD: ronchin
+          POSTGRES_DB: ronchin_us_app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+      GH_TOKEN: ${{ github.token }}
+      NODE_ENV: test
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: ronchin
+      DB_PASSWORD: ronchin
+      DB_NAME: ronchin_us_app
+      JWT_ACCESS_SECRET: ci-only-access-secret-not-used-anywhere-else-1234567890
+      JWT_REFRESH_SECRET: ci-only-refresh-secret-not-used-anywhere-else-1234567890
+      WEB_APP_URL: http://localhost:5173
+    steps:
+      - name: Checkout du code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || 'main' }}
+          fetch-depth: 0
+
+      - name: Une correction automatique est-elle déjà ouverte ?
+        id: open
+        run: |
+          gh label create ci-auto-fix --color D93F0B \
+            --description "Correction ou exception proposée automatiquement après un échec de la CI" --force
+          pr=$(gh pr list --label ci-auto-fix --state open --json number --jq '.[0].number // empty')
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          if [ -n "$pr" ]; then
+            gh pr comment "$pr" --body "Nouvel échec de la pipeline sur \`main\` : ${{ github.server_url }}/${{ github.repository }}/actions/runs/$RUN_ID. Pas de nouvelle PR tant que celle-ci est ouverte."
+          fi
+
+      - name: Logs des jobs en échec
+        if: steps.open.outputs.pr == ''
+        run: |
+          mkdir -p .ci-failure && echo ".ci-failure/" >> .git/info/exclude
+          gh run view "$RUN_ID" --json jobs \
+            --jq '.jobs[] | select(.conclusion == "failure") | "\(.databaseId)\t\(.name)"' > .ci-failure/jobs.tsv
+          while IFS=$'\t' read -r id name; do
+            echo "===== JOB : $name"
+            # La fin du log suffit : c'est là que l'erreur apparaît. Le préfixe job/étape/horodatage est retiré.
+            gh run view --job "$id" --log-failed | sed -E 's/^[^\t]*\t[^\t]*\t[0-9TZ:.-]+ //' | tail -n 400
+          done < .ci-failure/jobs.tsv > .ci-failure/logs.txt
+          gh run view "$RUN_ID" --json event,headSha,createdAt,url,attempt > .ci-failure/run.json
+          wc -l .ci-failure/logs.txt
+
+      - name: Configuration de Node.js
+        if: steps.open.outputs.pr == ''
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Diagnostic et correction par Claude
+        if: steps.open.outputs.pr == ''
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            RUN EN ÉCHEC: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ env.RUN_ID }}
+            BRANCHE À CRÉER: claude/ci-fix-${{ env.RUN_ID }}
+
+            La pipeline principale de Ronchin US App a échoué sur `main`. Les jobs en échec et la
+            fin de leurs logs sont dans `.ci-failure/logs.txt`, les infos du run dans
+            `.ci-failure/run.json`. Le code est déjà extrait. L'architecture et la CI sont décrites
+            dans le README et dans `.github/workflows/`.
+
+            1. Diagnostique la cause exacte à partir des logs et du code. Vérifie d'abord que le
+               problème existe encore dans le code extrait : s'il est déjà corrigé (exception déjà
+               présente, version déjà à jour), ne fais rien et termine en l'expliquant.
+
+            2. Choisis UNE des issues suivantes :
+               a. Un correctif existe (version npm corrigée, override, paquet Debian corrigé,
+                  ajustement de l'image, test ou code réellement cassé) → applique le correctif
+                  minimal. Vérifie-le dans la mesure du possible avec `npm ci` puis les commandes
+                  du job concerné (typecheck, tests unitaires, build, `test:e2e` : Postgres est
+                  disponible sur localhost).
+               b. Aucun correctif n'existe aujourd'hui pour une vulnérabilité → vérifie-le à la
+                  source (https://security-tracker.debian.org/tracker/<CVE> pour un paquet Debian,
+                  l'avis GitHub ou `npm view` pour npm), puis évalue si la faille est atteignable
+                  dans CE code. Si elle ne l'est pas : ajoute une exception documentée en suivant
+                  exactement le format et le ton des entrées existantes (`.trivyignore` pour
+                  Trivy, `ACCEPTED_ADVISORIES` avec son commentaire dans
+                  `.github/scripts/check-audit.py` pour npm audit) : paquet et version, nature de
+                  la faille, statut du correctif avec la source, pourquoi elle n'est pas
+                  atteignable ici, quand y revenir.
+               c. La faille est atteignable et sans correctif → n'ajoute PAS d'exception. Ouvre
+                  une issue avec le label `ci-auto-fix`, titre commençant par « Urgent : »,
+                  contenant ton analyse et les options possibles.
+               d. Échec passager sans lien avec le code (registre ou réseau indisponible, VPS de
+                  staging injoignable, test Cypress instable) → pas de PR. Ouvre une issue avec le
+                  label `ci-auto-fix` qui explique le diagnostic et recommande de relancer le run.
+
+            3. Pour a et b : crée la branche indiquée, un commit par sujet avec un message en
+               français dans le style de l'historique (`git log --oneline -15`), pousse-la, puis
+               ouvre une PR vers `main` avec le label `ci-auto-fix`. La description donne le lien
+               du run en échec, la cause, ce qui a été fait (correctif ou exception), comment tu
+               l'as vérifié, et ce qui reste à surveiller.
+
+            Interdits : pousser sur `main`, désactiver ou contourner un job, baisser un niveau de
+            gravité, mettre `continue-on-error`, ajouter une exception non justifiée ou plus large
+            que nécessaire, modifier des fichiers sans rapport avec l'échec, inclure le dossier
+            `.ci-failure/` dans un commit. Écris en français.
+          claude_args: |
+            --max-turns 80
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(git:*),Bash(gh:*),Bash(npm:*),Bash(npx:*),Bash(node:*),Bash(python3:*),Bash(curl:*),Bash(cd:*),Bash(ls:*),Bash(cat:*),Bash(grep:*)"
