@@ -63,7 +63,7 @@ jobs:
       GIT_CONFIG_VALUE_1: "false"
       NPM_CONFIG_USERCONFIG: /dev/null
       RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
-      BRANCH: claude/ci-fix-${{ github.event.workflow_run.id || inputs.run_id }}
+      BRANCH: claude/ci-fix-${{ github.event.workflow_run.id || inputs.run_id }}-${{ github.run_attempt }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id || inputs.run_id }}
     steps:
       - name: Checkout du code
@@ -112,7 +112,12 @@ jobs:
         id: fingerprint
         if: steps.open.outputs.skip != 'true'
         run: |
-          fp=$(cat .git/config .git/info/exclude ~/.gitconfig ~/.npmrc 2>/dev/null | sha256sum | cut -c1-64)
+          # Config git du dépôt sans les 4 clés que claude-code-action gère elle-même pour son
+          # authentification (user.name, user.email, remote.origin.url, extraheader du checkout).
+          # Tout le reste (credential.helper, core.*, include.*…) doit rester identique.
+          fp=$( { git config --file .git/config --no-includes --list 2>/dev/null \
+                    | grep -v -E '^(user\.name|user\.email|remote\.origin\.url|http\.https://github\.com/\.extraheader)=' | sort
+                  cat .git/info/exclude ~/.gitconfig ~/.npmrc 2>/dev/null; } | sha256sum | cut -c1-64)
           hooks=$(find .git/hooks -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum | cut -c1-64)
           echo "value=$fp-$hooks" >> "$GITHUB_OUTPUT"
 
@@ -184,7 +189,7 @@ jobs:
           claude_args: |
             --max-turns 60
             --allowedTools "Read,Glob,Grep,Edit(./**),Write(./**),WebFetch(domain:security-tracker.debian.org),WebFetch(domain:registry.npmjs.org)"
-            --disallowedTools "Bash,Edit(./.git/**),Write(./.git/**),WebSearch,NotebookEdit,Task"
+            --disallowedTools "Bash,Read(./.git/**),Edit(./.git/**),Write(./.git/**),WebSearch,NotebookEdit,Task"
 
       # À partir d'ici, plus d'agent : des contrôles et une publication déterministes.
       - name: Contrôles avant publication
@@ -196,7 +201,12 @@ jobs:
           FINGERPRINT_BEFORE: ${{ steps.fingerprint.outputs.value }}
         run: |
           # Avant toute commande git : la configuration et les hooks doivent être intacts.
-          fp=$(cat .git/config .git/info/exclude ~/.gitconfig ~/.npmrc 2>/dev/null | sha256sum | cut -c1-64)
+          # Config git du dépôt sans les 4 clés que claude-code-action gère elle-même pour son
+          # authentification (user.name, user.email, remote.origin.url, extraheader du checkout).
+          # Tout le reste (credential.helper, core.*, include.*…) doit rester identique.
+          fp=$( { git config --file .git/config --no-includes --list 2>/dev/null \
+                    | grep -v -E '^(user\.name|user\.email|remote\.origin\.url|http\.https://github\.com/\.extraheader)=' | sort
+                  cat .git/info/exclude ~/.gitconfig ~/.npmrc 2>/dev/null; } | sha256sum | cut -c1-64)
           hooks=$(find .git/hooks -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum | cut -c1-64)
           if [ "$fp-$hooks" != "$FINGERPRINT_BEFORE" ]; then
             echo "::error::La configuration git/npm ou les hooks ont changé pendant le diagnostic : arrêt."; exit 1
