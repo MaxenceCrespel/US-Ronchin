@@ -4,6 +4,9 @@ name: Correction automatique de la CI (Claude)
 # logs des jobs en échec et ouvre une PR : soit un correctif, soit une exception documentée
 # quand aucun correctif n'existe encore. Il n'y a jamais de push direct sur `main` : la PR
 # passe par la CI complète et la relecture IA, et c'est toi qui fusionnes.
+# Sécurité : l'agent lit des logs non fiables et dispose de jetons, donc il n'exécute AUCUN code
+# du projet ni des dépendances (pas de `npm install` avec scripts, pas de tests). Il modifie les
+# fichiers et ouvre la PR ; la vérification est faite par la CI de la PR, qui n'a aucun secret.
 # Les échecs sur les PR ne sont pas concernés : la branche est en cours de travail.
 #
 # Lancement manuel possible (Actions → ce workflow → Run workflow) pour rejouer un ancien
@@ -44,38 +47,15 @@ jobs:
       issues: write
       actions: read
       id-token: write
-    # Même base que Linter-and-Tests, pour que Claude puisse lancer les tests avant de proposer.
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_USER: ronchin
-          POSTGRES_PASSWORD: ronchin
-          POSTGRES_DB: ronchin_us_app
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     env:
       RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
-      NODE_ENV: test
-      DB_HOST: localhost
-      DB_PORT: 5432
-      DB_USER: ronchin
-      DB_PASSWORD: ronchin
-      DB_NAME: ronchin_us_app
-      JWT_ACCESS_SECRET: ci-only-access-secret-not-used-anywhere-else-1234567890
-      JWT_REFRESH_SECRET: ci-only-refresh-secret-not-used-anywhere-else-1234567890
-      WEB_APP_URL: http://localhost:5173
     steps:
       - name: Checkout du code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.ref || 'main' }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Une correction automatique est-elle déjà ouverte ?
         id: open
@@ -91,7 +71,7 @@ jobs:
           if [ -n "$pr" ]; then gh pr comment "$pr" --body "$msg"; echo "skip=true" >> "$GITHUB_OUTPUT"
           elif [ -n "$issue" ]; then gh issue comment "$issue" --body "$msg"; echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-          git ls-remote origin refs/heads/main | cut -f1 > "$RUNNER_TEMP/main-before"
+          git ls-remote "https://github.com/${{ github.repository }}" refs/heads/main | cut -f1 > "$RUNNER_TEMP/main-before"
 
       - name: Logs des jobs en échec
         if: steps.open.outputs.skip != 'true'
@@ -144,9 +124,13 @@ jobs:
             2. Choisis UNE des issues suivantes :
                a. Un correctif existe (version npm corrigée, override, paquet Debian corrigé,
                   ajustement de l'image, test ou code réellement cassé) → applique le correctif
-                  minimal. Vérifie-le dans la mesure du possible avec `npm ci` puis les commandes
-                  du job concerné (typecheck, tests unitaires, build, `test:e2e` : Postgres est
-                  disponible sur localhost).
+                  minimal. N'exécute aucun code (ni `npm install` avec scripts, ni tests,
+                  ni build) : la CI de la PR vérifiera. Pour une dépendance npm, trouve la
+                  version corrigée avec `npm view`, modifie `package.json` (version ou
+                  `overrides`), puis mets le lockfile à jour SANS rien exécuter avec, dans le
+                  dossier concerné : `npm install --package-lock-only --ignore-scripts`
+                  (éventuellement suivi de `<paquet>@<version>`). Contrôle avec
+                  `npm audit --package-lock-only --omit=dev`.
                b. Aucun correctif n'existe aujourd'hui pour une vulnérabilité → vérifie-le à la
                   source avec WebFetch (https://security-tracker.debian.org/tracker/<CVE> pour Debian,
                   l'avis GitHub ou `npm view` pour npm), puis évalue si la faille est atteignable
@@ -166,8 +150,8 @@ jobs:
             3. Pour a et b : crée la branche indiquée, un commit par sujet avec un message en
                français dans le style de l'historique (`git log --oneline -15`), pousse-la, puis
                ouvre une PR vers `main` avec le label `ci-auto-fix`. La description donne le lien
-               du run en échec, la cause, ce qui a été fait (correctif ou exception), comment tu
-               l'as vérifié, et ce qui reste à surveiller.
+               du run en échec, la cause, ce qui a été fait (correctif ou exception), ce que tu as
+               vérifié (sources consultées, lockfile, audit), et ce que la CI de la PR doit confirmer.
 
             Interdits : pousser sur `main`, désactiver ou contourner un job, baisser un niveau de
             gravité, mettre `continue-on-error`, ajouter une exception non justifiée ou plus large
@@ -175,14 +159,14 @@ jobs:
             `.ci-failure/` dans un commit. Écris en français.
           claude_args: |
             --max-turns 80
-            --allowedTools "Read,Edit,Write,Glob,Grep,WebFetch(domain:security-tracker.debian.org),WebFetch(domain:github.com),WebFetch(domain:www.npmjs.com),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git checkout -b claude/ci-fix-:*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin claude/ci-fix-:*),Bash(gh pr create:*),Bash(gh issue create:*),Bash(npm ci:*),Bash(npm install:*),Bash(npm run:*),Bash(npm test:*),Bash(npm audit:*),Bash(npm view:*),Bash(npm ls:*),Bash(cd:*),Bash(ls:*),Bash(cat:*),Bash(grep:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,WebFetch(domain:security-tracker.debian.org),WebFetch(domain:github.com),WebFetch(domain:www.npmjs.com),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git checkout -b claude/ci-fix-${{ env.RUN_ID }}),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin claude/ci-fix-${{ env.RUN_ID }}),Bash(gh pr create:*),Bash(gh issue create:*),Bash(npm view:*),Bash(npm install --package-lock-only --ignore-scripts:*),Bash(npm audit --package-lock-only:*),Bash(cd:*),Bash(ls:*),Bash(cat:*),Bash(grep:*)"
 
       # Filet de sécurité : si `main` a bougé pendant que Claude travaillait (ce qu'il n'a pas le
       # droit de faire), le job échoue bruyamment pour que tu le voies tout de suite.
       - name: Vérification que main n'a pas été modifiée
         if: steps.open.outputs.skip != 'true' && always()
         run: |
-          after=$(git ls-remote origin refs/heads/main | cut -f1)
+          after=$(git ls-remote "https://github.com/${{ github.repository }}" refs/heads/main | cut -f1)
           before=$(cat "$RUNNER_TEMP/main-before")
           if [ "$before" != "$after" ]; then
             echo "::error::main a changé pendant la correction automatique ($before → $after). À vérifier immédiatement."
