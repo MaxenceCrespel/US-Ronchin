@@ -45,6 +45,8 @@ Hors de ce DAG, sur les pull requests :
 - **Relecture IA** (`claude-review.yml`) — Claude relit chaque PR (hors brouillons et forks) et commente le diff : bugs de logique, contrôle d'accès, requêtes, tests manquants.
 - **@claude** (`claude.yml`) — mentionner `@claude` dans une PR ou une issue pour poser une question ou demander une modification. Réservé au propriétaire et aux collaborateurs.
 
+Hors de ce DAG, sur `main` : **correction automatique de la CI** (`claude-ci-fix.yml`). Quand la pipeline échoue sur `main` (passage nocturne ou push), Claude lit les logs et ouvre une PR (label `ci-auto-fix`) : un correctif s'il en existe un, sinon une exception documentée dans `.trivyignore` ou `check-audit.py` si la faille n'est pas atteignable. Faille atteignable sans correctif ou échec passager : une issue au lieu d'une PR. Jamais de push direct sur `main`. L'agent n'a aucun shell et ses modifications passent des contrôles déterministes avant publication (détail en tête du workflow).
+
 Mise en place (une fois) : installer l'application GitHub [Claude](https://github.com/apps/claude) sur le repo, lancer `claude setup-token` en local, puis enregistrer le jeton dans le secret `CLAUDE_CODE_OAUTH_TOKEN` (`gh secret set CLAUDE_CODE_OAUTH_TOKEN`). La consommation est décomptée de l'abonnement Claude, sans clé API facturée à l'usage.
 
 ### Exceptions de sécurité documentées
