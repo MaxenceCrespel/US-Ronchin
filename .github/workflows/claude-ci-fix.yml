@@ -66,9 +66,9 @@ jobs:
       NPM_CONFIG_USERCONFIG: /dev/null
       # Seul fichier de .github/ que l'agent peut toucher (fichier d'exceptions), ou vide.
       ALLOWED_GITHUB_FILE: ".github/scripts/check-audit.py"
-      # Fichiers d'exceptions : « chemin<TAB>motif » ; seuls des ajouts de commentaires et de
-      # lignes respectant le motif y sont acceptés.
-      EXCEPTION_RULES: '.trivyignore\t^CVE-[0-9]{4}-[0-9]+$\n.github/scripts/check-audit.py\t^ *"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}",$'
+      # Fichiers d'exceptions : « chemin<TAB>motif[<TAB>début de bloc] » ; seuls des ajouts de
+      # commentaires et de lignes respectant le motif (dans le bloc, s'il est précisé) passent.
+      EXCEPTION_RULES: '.trivyignore\t^CVE-[0-9]{4}-[0-9]+$\n.github/scripts/check-audit.py\t^ *"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}",$\t^ACCEPTED_ADVISORIES'
       RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
       BRANCH: claude/ci-fix-${{ github.event.workflow_run.id || inputs.run_id }}-${{ github.run_id }}-${{ github.run_attempt }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id || inputs.run_id }}
@@ -255,17 +255,36 @@ jobs:
               | grep -E '^\.github/|(^|/)scripts/check-|\.(spec|test|e2e-spec|cy)\.[cm]?[jt]sx?$|(^|/)(test|cypress)/|(^|/)tsconfig[^/]*\.json$|(^|/)eslint\.config\.|(^|/)\.eslintrc|(^|/)\.oxlintrc|(^|/)(jest|vitest|cypress|playwright)\.config\.|(^|/)jest[^/]*\.json$|(^|/)Dockerfile[^/]*$|(^|/)[^/]*\.Dockerfile$|(^|/)docker-compose[^/]*\.ya?ml$|(^|/)nginx[^/]*\.conf$|(^|/)\.dockerignore$|(^|/)ecosystem\.config\.|(^|/)vercel\.json$|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
             if [ -n "$forbidden" ]; then echo "::error::Fichiers interdits modifiés :"; echo "$forbidden"; exit 1; fi
 
-            # Fichiers d'exceptions : uniquement des ajouts, au format attendu.
-            while IFS=$'\t' read -r file pattern; do
+            # Fichiers d'exceptions : uniquement des ajouts, au format attendu, et (si un bloc est
+            # précisé) à l'intérieur de ce bloc. On ne lit que l'intérieur des blocs du diff (après
+            # « @@ »), avec le numéro de ligne de chaque ajout dans le nouveau fichier : une ligne dont
+            # le contenu commence par « + » ne peut pas se faire passer pour l'en-tête du diff.
+            while IFS=$'\t' read -r file pattern block; do
               [ -n "$file" ] || continue
               echo "$changed" | grep -q -x -F -- "$file" || continue
               deleted=$(git diff --no-ext-diff --no-textconv --numstat -- "$file" | cut -f2)
-              diff=$(git diff --no-ext-diff --no-textconv -U0 -- "$file")
               if [ "${deleted:-0}" != 0 ]; then
                 echo "::error::$file : des lignes ont été supprimées ou modifiées (seuls des ajouts sont acceptés)."; exit 1
               fi
-              bad=$(echo "$diff" | grep -E '^\+([^+]|$)' | sed 's/^+//' | grep -v -E '^\s*(#.*)?$' | grep -v -E -- "$pattern" || true)
-              if [ -n "$bad" ]; then echo "::error::$file : lignes ajoutées au format inattendu :"; echo "$bad"; exit 1; fi
+              added=$(git diff --no-ext-diff --no-textconv -U0 -- "$file" | awk '
+                /^@@ / { split($3, a, ","); n = substr(a[1], 2) + 0; inhunk = 1; next }
+                inhunk && /^\+/ { print n "\t" substr($0, 2); n++ }')
+              start=0; end=0
+              if [ -n "$block" ]; then
+                start=$(grep -n -E -- "$block" "$file" | head -n1 | cut -d: -f1)
+                end=$(awk -v s="${start:-0}" 'NR > s && /^}/ { print NR; exit }' "$file")
+                if [ -z "$start" ] || [ -z "$end" ]; then echo "::error::$file : bloc « $block » introuvable."; exit 1; fi
+              fi
+              while IFS=$'\t' read -r num line; do
+                [ -n "$num" ] || continue
+                if echo "$line" | grep -q -E '^\s*(#.*)?$'; then continue; fi
+                if ! echo "$line" | grep -q -E -- "$pattern"; then
+                  echo "::error::$file:$num : ligne ajoutée au format inattendu : $line"; exit 1
+                fi
+                if [ -n "$block" ] && { [ "$num" -le "$start" ] || [ "$num" -ge "$end" ]; }; then
+                  echo "::error::$file:$num : identifiant ajouté hors du bloc « $block » (lignes $start à $end)."; exit 1
+                fi
+              done <<< "$added"
             done <<< "$(printf '%b' "$EXCEPTION_RULES")"
 
             # package.json : seules les dépendances et les overrides peuvent changer (pas les
