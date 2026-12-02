@@ -95,24 +95,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Une correction automatique est-elle déjà ouverte ?
+      - name: Une PR de correction automatique est-elle déjà ouverte ?
         id: open
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh label create ci-auto-fix --color D93F0B \
             --description "Correction ou exception proposée automatiquement après un échec de la CI" --force
-          # Une PR ci-auto-fix déjà ouverte : on la signale au lieu d'en créer une autre. Les issues ne
-          # bloquent pas le diagnostic (une issue « relancer » oubliée ne doit pas tout arrêter) ;
-          # elles sont dédoublonnées par titre au moment de la publication.
+          # Le diagnostic tourne toujours (une faille urgente ne doit jamais être étouffée). Si une PR
+          # ci-auto-fix est déjà ouverte, une nouvelle proposition de PR devient un commentaire sur
+          # celle-ci ; les issues sont dédoublonnées par titre au moment de la publication.
           pr=$(gh pr list --label ci-auto-fix --state open --json number --jq '.[0].number // empty')
-          if [ -n "$pr" ]; then
-            gh pr comment "$pr" --body "Nouvel échec de la pipeline sur \`main\` : $RUN_URL. Pas de nouvelle PR de correction tant que celle-ci est ouverte."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
 
       - name: Logs des jobs en échec
-        if: steps.open.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -133,7 +129,6 @@ jobs:
 
       - name: Empreinte de la configuration git et npm avant l'agent
         id: fingerprint
-        if: steps.open.outputs.skip != 'true'
         run: |
           # Config git du dépôt sans les 4 clés que claude-code-action gère elle-même pour son
           # authentification (user.name, user.email, remote.origin.url, extraheader du checkout).
@@ -145,14 +140,12 @@ jobs:
           echo "value=$fp-$hooks" >> "$GITHUB_OUTPUT"
 
       - name: Configuration de Node.js
-        if: steps.open.outputs.skip != 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
       - name: Diagnostic par Claude
         id: claude
-        if: steps.open.outputs.skip != 'true'
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -229,11 +222,11 @@ jobs:
       # À partir d'ici, plus d'agent : des contrôles et une publication déterministes.
       - name: Contrôles avant publication
         id: check
-        if: steps.open.outputs.skip != 'true'
         env:
           CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           WORKFLOW_TOKEN: ${{ github.token }}
           FINGERPRINT_BEFORE: ${{ steps.fingerprint.outputs.value }}
+          OPEN_PR: ${{ steps.open.outputs.pr }}
         run: |
           # Avant toute commande git : la configuration et les hooks doivent être intacts.
           # Config git du dépôt sans les 4 clés que claude-code-action gère elle-même pour son
@@ -393,6 +386,11 @@ jobs:
           if grep -qE 'gh[opsur]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-ant-[A-Za-z0-9_-]{20,}' "$RUNNER_TEMP/out.txt"; then
             echo "::error::Un motif de jeton apparaît dans le résultat : publication bloquée."; exit 1
           fi
+          # Une PR ci-auto-fix est déjà ouverte : la proposition devient un commentaire sur celle-ci.
+          if [ "$decision" = pr ] && [ -n "$OPEN_PR" ]; then
+            echo "PR ci-auto-fix #$OPEN_PR déjà ouverte : proposition publiée en commentaire."
+            decision=comment
+          fi
           echo "decision=$decision" >> "$GITHUB_OUTPUT"
           echo "Contrôles OK ($decision)."
 
@@ -427,6 +425,18 @@ jobs:
             --max-turns 6
             --allowedTools "Bash(git push -u origin ${{ env.BRANCH }}),Bash(gh pr create --base main --label ci-auto-fix --fill)"
             --disallowedTools "Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,NotebookEdit,Task"
+
+      - name: Commentaire sur la PR déjà ouverte
+        if: steps.check.outputs.decision == 'comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPEN_PR: ${{ steps.open.outputs.pr }}
+        run: |
+          { echo "Nouvel échec de la pipeline sur \`main\` : $RUN_URL"; echo
+            echo "Une correction a été préparée mais pas publiée en PR, puisque celle-ci est encore ouverte :"; echo
+            echo "**$(head -n1 .ci-failure/title.txt)**"; echo; cat .ci-failure/body.md; echo
+            echo '```diff'; git diff --no-ext-diff --no-textconv --stat; echo '```'; } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$OPEN_PR" --body-file "$RUNNER_TEMP/comment.md"
 
       - name: Publication de l'issue
         if: steps.check.outputs.decision == 'issue'
