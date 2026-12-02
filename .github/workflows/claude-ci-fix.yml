@@ -64,6 +64,11 @@ jobs:
       GIT_CONFIG_KEY_1: core.fsmonitor
       GIT_CONFIG_VALUE_1: "false"
       NPM_CONFIG_USERCONFIG: /dev/null
+      # Seul fichier de .github/ que l'agent peut toucher (fichier d'exceptions), ou vide.
+      ALLOWED_GITHUB_FILE: ".github/scripts/check-audit.py"
+      # Fichiers d'exceptions : « chemin<TAB>motif » ; seuls des ajouts de commentaires et de
+      # lignes respectant le motif y sont acceptés.
+      EXCEPTION_RULES: '.trivyignore\t^CVE-[0-9]{4}-[0-9]+$\n.github/scripts/check-audit.py\t^ *"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}",$'
       RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
       BRANCH: claude/ci-fix-${{ github.event.workflow_run.id || inputs.run_id }}-${{ github.run_id }}-${{ github.run_attempt }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id || inputs.run_id }}
@@ -184,8 +189,15 @@ jobs:
                - `.ci-failure/body.md` : lien du run en échec, cause, ce qui a été fait ou ce qui
                  est recommandé, les sources consultées, et ce que la CI de la PR doit confirmer.
 
-            Interdits : modifier un fichier sous `.github/workflows/`, `.github/actions/`, un
-            `.npmrc` ou un fichier sans rapport avec l'échec ; désactiver ou contourner un job ;
+            Limites contrôlées automatiquement après toi (la PR serait refusée) : aucun fichier sous
+            `.github/` (hors fichier d'exceptions), aucun test, aucun script de contrôle, aucune
+            configuration TypeScript/ESLint/oxlint/Jest/Cypress, aucun `.npmrc`, `.gitignore`,
+            `.gitattributes`, fichier de configuration Claude ; dans `package.json`, seules les
+            dépendances et `overrides` ; dans les fichiers d'exceptions, uniquement des AJOUTS
+            (commentaires et identifiants), jamais de suppression. Si la seule correction possible
+            sort de ces limites (par exemple un test réellement cassé), choisis « issue ».
+
+            Interdits également : modifier un fichier sans rapport avec l'échec ; désactiver ou contourner un job ;
             baisser un niveau de gravité ; ajouter `continue-on-error` ; ajouter une exception non
             justifiée ou plus large que nécessaire. Écris en français.
           claude_args: |
@@ -231,10 +243,40 @@ jobs:
           fi
           if [ "$decision" = pr ]; then
             if [ -z "$changed" ]; then echo "::error::Décision « pr » sans aucun fichier modifié."; exit 1; fi
-            # Une PR qui modifierait un workflow le ferait tourner avec les secrets du repo. Tout .github/
-            # est interdit, sauf le fichier d'exceptions npm audit de Ronchin.
-            forbidden=$(echo "$changed" | grep -v -x '\.github/scripts/check-audit\.py' | grep -E '^\.github/|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
+            # Une PR qui modifierait un workflow le ferait tourner avec les secrets du repo : tout
+            # .github/ est interdit (sauf le fichier d'exceptions éventuel). Sont aussi interdits les
+            # scripts de contrôle, les tests et les configurations de qualité, que la CI de la PR
+            # utiliserait pour se valider elle-même.
+            forbidden=$(echo "$changed" | grep -v -x -F -- "${ALLOWED_GITHUB_FILE:-//aucun//}" \
+              | grep -E '^\.github/|(^|/)scripts/check-|\.(spec|test|e2e-spec|cy)\.[cm]?[jt]sx?$|(^|/)(test|cypress)/|(^|/)tsconfig[^/]*\.json$|(^|/)eslint\.config\.|(^|/)\.eslintrc|(^|/)\.oxlintrc|(^|/)(jest|vitest|cypress|playwright)\.config\.|(^|/)jest[^/]*\.json$|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
             if [ -n "$forbidden" ]; then echo "::error::Fichiers interdits modifiés :"; echo "$forbidden"; exit 1; fi
+
+            # Fichiers d'exceptions : uniquement des ajouts, au format attendu.
+            while IFS=$'\t' read -r file pattern; do
+              [ -n "$file" ] || continue
+              echo "$changed" | grep -q -x -F -- "$file" || continue
+              deleted=$(git diff --no-ext-diff --no-textconv --numstat -- "$file" | cut -f2)
+              diff=$(git diff --no-ext-diff --no-textconv -U0 -- "$file")
+              if [ "${deleted:-0}" != 0 ]; then
+                echo "::error::$file : des lignes ont été supprimées ou modifiées (seuls des ajouts sont acceptés)."; exit 1
+              fi
+              bad=$(echo "$diff" | grep -E '^\+([^+]|$)' | sed 's/^+//' | grep -v -E '^\s*(#.*)?$' | grep -v -E -- "$pattern" || true)
+              if [ -n "$bad" ]; then echo "::error::$file : lignes ajoutées au format inattendu :"; echo "$bad"; exit 1; fi
+            done <<< "$(printf '%b' "$EXCEPTION_RULES")"
+
+            # package.json : seules les dépendances et les overrides peuvent changer (pas les
+            # scripts, ni la configuration Jest, ni rien d'autre).
+            for f in $(echo "$changed" | grep -E '(^|/)package\.json$' || true); do
+              git show "HEAD:$f" > "$RUNNER_TEMP/pkg-before.json" 2>/dev/null || { echo "::error::$f : nouveau package.json refusé."; exit 1; }
+              node -e '
+                const fs = require("fs");
+                const [before, after] = [process.argv[1], process.argv[2]].map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+                const allowed = new Set(["dependencies", "devDependencies", "optionalDependencies", "overrides"]);
+                const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+                const bad = [...keys].filter((k) => !allowed.has(k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+                if (bad.length) { console.log("::error::" + process.argv[3] + " : clés modifiées hors dépendances : " + bad.join(", ")); process.exit(1); }
+              ' "$RUNNER_TEMP/pkg-before.json" "$f" "$f"
+            done
             # Lockfile régénéré sans aucun script, pour chaque package.json modifié.
             dirs=""
             for f in $(echo "$changed" | grep -E '(^|/)package\.json$' || true); do
