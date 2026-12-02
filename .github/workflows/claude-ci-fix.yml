@@ -87,12 +87,13 @@ jobs:
         run: |
           gh label create ci-auto-fix --color D93F0B \
             --description "Correction ou exception proposée automatiquement après un échec de la CI" --force
-          # Une PR ou une issue ci-auto-fix déjà ouverte : on la signale au lieu d'en créer une autre.
+          # Une PR ci-auto-fix déjà ouverte : on la signale au lieu d'en créer une autre. Les issues ne
+          # bloquent pas le diagnostic (une issue « relancer » oubliée ne doit pas tout arrêter) ;
+          # elles sont dédoublonnées par titre au moment de la publication.
           pr=$(gh pr list --label ci-auto-fix --state open --json number --jq '.[0].number // empty')
-          issue=$(gh issue list --label ci-auto-fix --state open --json number --jq '.[0].number // empty')
-          msg="Nouvel échec de la pipeline sur \`main\` : $RUN_URL. Pas de nouvelle correction automatique tant que celle-ci est ouverte."
-          if [ -n "$pr" ]; then gh pr comment "$pr" --body "$msg"; echo "skip=true" >> "$GITHUB_OUTPUT"
-          elif [ -n "$issue" ]; then gh issue comment "$issue" --body "$msg"; echo "skip=true" >> "$GITHUB_OUTPUT"
+          if [ -n "$pr" ]; then
+            gh pr comment "$pr" --body "Nouvel échec de la pipeline sur \`main\` : $RUN_URL. Pas de nouvelle PR de correction tant que celle-ci est ouverte."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Logs des jobs en échec
@@ -192,10 +193,13 @@ jobs:
             Limites contrôlées automatiquement après toi (la PR serait refusée) : aucun fichier sous
             `.github/` (hors fichier d'exceptions), aucun test, aucun script de contrôle, aucune
             configuration TypeScript/ESLint/oxlint/Jest/Cypress, aucun `.npmrc`, `.gitignore`,
-            `.gitattributes`, fichier de configuration Claude ; dans `package.json`, seules les
-            dépendances et `overrides` ; dans les fichiers d'exceptions, uniquement des AJOUTS
+            `.gitattributes`, fichier de configuration Claude, aucun Dockerfile, fichier compose,
+            nginx ou de déploiement ; dans `package.json`, seules les versions des dépendances
+            existantes et `overrides` (versions du registre npm uniquement, aucun nouveau paquet
+            direct) ; le lockfile est toujours régénéré après toi, ne le modifie pas ; dans les fichiers d'exceptions, uniquement des AJOUTS
             (commentaires et identifiants), jamais de suppression. Si la seule correction possible
-            sort de ces limites (par exemple un test réellement cassé), choisis « issue ».
+            sort de ces limites (par exemple un test réellement cassé, ou un paquet Debian à mettre à
+            jour dans le Dockerfile), choisis « issue » en décrivant la correction à faire.
 
             Interdits également : modifier un fichier sans rapport avec l'échec ; désactiver ou contourner un job ;
             baisser un niveau de gravité ; ajouter `continue-on-error` ; ajouter une exception non
@@ -248,7 +252,7 @@ jobs:
             # scripts de contrôle, les tests et les configurations de qualité, que la CI de la PR
             # utiliserait pour se valider elle-même.
             forbidden=$(echo "$changed" | grep -v -x -F -- "${ALLOWED_GITHUB_FILE:-//aucun//}" \
-              | grep -E '^\.github/|(^|/)scripts/check-|\.(spec|test|e2e-spec|cy)\.[cm]?[jt]sx?$|(^|/)(test|cypress)/|(^|/)tsconfig[^/]*\.json$|(^|/)eslint\.config\.|(^|/)\.eslintrc|(^|/)\.oxlintrc|(^|/)(jest|vitest|cypress|playwright)\.config\.|(^|/)jest[^/]*\.json$|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
+              | grep -E '^\.github/|(^|/)scripts/check-|\.(spec|test|e2e-spec|cy)\.[cm]?[jt]sx?$|(^|/)(test|cypress)/|(^|/)tsconfig[^/]*\.json$|(^|/)eslint\.config\.|(^|/)\.eslintrc|(^|/)\.oxlintrc|(^|/)(jest|vitest|cypress|playwright)\.config\.|(^|/)jest[^/]*\.json$|(^|/)Dockerfile[^/]*$|(^|/)[^/]*\.Dockerfile$|(^|/)docker-compose[^/]*\.ya?ml$|(^|/)nginx[^/]*\.conf$|(^|/)\.dockerignore$|(^|/)ecosystem\.config\.|(^|/)vercel\.json$|(^|/)\.npmrc$|(^|/)\.gitattributes$|(^|/)\.gitmodules$|^\.gitleaksignore$|^\.semgrepignore$|(^|/)\.gitignore$|(^|/)\.claude/|(^|/)\.mcp\.json$|(^|/)CLAUDE(\.local)?\.md$' || true)
             if [ -n "$forbidden" ]; then echo "::error::Fichiers interdits modifiés :"; echo "$forbidden"; exit 1; fi
 
             # Fichiers d'exceptions : uniquement des ajouts, au format attendu.
@@ -268,16 +272,46 @@ jobs:
             # scripts, ni la configuration Jest, ni rien d'autre).
             for f in $(echo "$changed" | grep -E '(^|/)package\.json$' || true); do
               git show "HEAD:$f" > "$RUNNER_TEMP/pkg-before.json" 2>/dev/null || { echo "::error::$f : nouveau package.json refusé."; exit 1; }
+              d=$(dirname "$f"); while [ "$d" != . ] && [ ! -f "$d/package-lock.json" ]; do d=$(dirname "$d"); done
+              git show "HEAD:$d/package-lock.json" > "$RUNNER_TEMP/lock-before.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/lock-before.json"
               node -e '
                 const fs = require("fs");
-                const [before, after] = [process.argv[1], process.argv[2]].map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
-                const allowed = new Set(["dependencies", "devDependencies", "optionalDependencies", "overrides"]);
+                const [before, after, lock] = process.argv.slice(1, 4).map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+                const name = process.argv[4];
+                const fail = (msg) => { console.log("::error::" + name + " : " + msg); process.exit(1); };
+                const deps = ["dependencies", "devDependencies", "optionalDependencies"];
+                const allowed = new Set([...deps, "overrides"]);
                 const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-                const bad = [...keys].filter((k) => !allowed.has(k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
-                if (bad.length) { console.log("::error::" + process.argv[3] + " : clés modifiées hors dépendances : " + bad.join(", ")); process.exit(1); }
-              ' "$RUNNER_TEMP/pkg-before.json" "$f" "$f"
+                const badKeys = [...keys].filter((k) => !allowed.has(k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+                if (badKeys.length) fail("clés modifiées hors dépendances : " + badKeys.join(", "));
+                // Une version du registre : pas de « : », « / », URL, git, file, alias npm.
+                const SEMVER = /^[~^<>=v0-9A-Za-z. |*+-]+$/;
+                for (const k of deps) {
+                  const b = before[k] || {}, a = after[k] || {};
+                  for (const [pkg, v] of Object.entries(a)) {
+                    if (!(pkg in b)) fail(k + " : nouveau paquet " + pkg + " refusé (seules les versions existantes peuvent changer)");
+                    if (v !== b[pkg] && (typeof v !== "string" || !SEMVER.test(v))) fail(k + "." + pkg + " : version « " + v + " » refusée");
+                  }
+                }
+                // overrides : uniquement des paquets déjà présents dans l arbre, avec des versions du registre.
+                const inTree = new Set(Object.keys(lock.packages || {}).map((p) => p.split("node_modules/").pop()));
+                const walk = (a, b, path) => {
+                  for (const [pkg, v] of Object.entries(a || {})) {
+                    const base = pkg === "." ? path[path.length - 1] : pkg.replace(/@[^@/]*$/, "") || pkg;
+                    if (JSON.stringify(v) === JSON.stringify((b || {})[pkg])) continue;
+                    if (!inTree.has(base)) fail("overrides : " + base + " n est pas dans l arbre de dépendances actuel");
+                    if (typeof v === "string") { if (!SEMVER.test(v)) fail("overrides." + pkg + " : version « " + v + " » refusée"); }
+                    else if (v && typeof v === "object") walk(v, (b || {})[pkg], [...path, base]);
+                    else fail("overrides." + pkg + " : valeur refusée");
+                  }
+                };
+                walk(after.overrides, before.overrides, []);
+              ' "$RUNNER_TEMP/pkg-before.json" "$f" "$RUNNER_TEMP/lock-before.json" "$f"
             done
-            # Lockfile régénéré sans aucun script, pour chaque package.json modifié.
+            # Les lockfiles ne viennent jamais de l'agent : restaurés à l'état du commit, puis
+            # régénérés par npm (sans script) uniquement là où un package.json a changé.
+            locks=$(git ls-files '*package-lock.json')
+            if [ -n "$locks" ]; then git checkout HEAD -- $locks; fi
             dirs=""
             for f in $(echo "$changed" | grep -E '(^|/)package\.json$' || true); do
               d=$(dirname "$f"); while [ "$d" != . ] && [ ! -f "$d/package-lock.json" ]; do d=$(dirname "$d"); done
@@ -287,8 +321,26 @@ jobs:
               echo "Lockfile : $d"
               (cd "$d" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund \
                 --registry=https://registry.npmjs.org/) || { echo "::error::Mise à jour du lockfile impossible dans $d"; exit 1; }
+              node -e '
+                const lock = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+                const bad = Object.entries(lock.packages || {})
+                  // Seuls les liens de workspace (chemins internes au dépôt) échappent au registre.
+                  .filter(([, p]) => p.resolved && !p.resolved.startsWith("https://registry.npmjs.org/")
+                    && !(p.link === true && /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(p.resolved) && !p.resolved.split("/").includes("..")))
+                  .map(([k, p]) => k + " -> " + p.resolved);
+                if (bad.length) { console.log("::error::" + process.argv[1] + " : sources hors registre npm :\n" + bad.join("\n")); process.exit(1); }
+              ' "$d/package-lock.json"
             done
+            # Si l'agent n'avait touché qu'un lockfile, il ne reste rien après la restauration.
+            if [ -z "$(git status --porcelain --untracked-files=all)" ]; then
+              echo "::error::Aucune modification à publier après régénération des lockfiles."; exit 1
+            fi
           fi
+
+          # Mentions neutralisées (espace de largeur nulle après @) : un @login recopié depuis un log
+          # ne doit notifier personne.
+          zw=$(printf '\xe2\x80\x8b')
+          sed -E -i "s/(^|[^A-Za-z0-9_\`])@([A-Za-z0-9])/\1@${zw}\2/g" .ci-failure/title.txt .ci-failure/body.md
 
           # Aucun jeton ne doit sortir dans le diff, le titre ou la description (repo public).
           { git diff --no-ext-diff --no-textconv; git ls-files --others --exclude-standard | xargs -r cat; cat .ci-failure/title.txt .ci-failure/body.md; } > "$RUNNER_TEMP/out.txt"
@@ -340,4 +392,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh issue create --label ci-auto-fix --title "$(head -n1 .ci-failure/title.txt)" --body-file .ci-failure/body.md
+          title=$(head -n1 .ci-failure/title.txt)
+          existing=$(gh issue list --label ci-auto-fix --state open --limit 100 --json number,title \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file .ci-failure/body.md
+          else
+            gh issue create --label ci-auto-fix --title "$title" --body-file .ci-failure/body.md
+          fi
