@@ -37,25 +37,6 @@ COPY --from=api-build /build/node_modules ./node_modules
 COPY --from=api-build /build/apps/api/dist ./dist
 COPY --from=api-build /build/apps/api/package.json ./package.json
 
-# The npm version bundled with the base image vendors its own (occasionally
-# vulnerable) copies of tar/picomatch/sigstore/brace-expansion — irrelevant
-# to our app code, but still part of the image Trivy scans, and `npx` below
-# invokes this npm at build time. Upgrading it keeps that surface current
-# without waiting on a base image rebuild.
-RUN npm install -g npm@latest
-# npm@latest still vendors a frozen, exact-pinned tar version — its own
-# package.json declares a semver range that a patched release would satisfy,
-# but the actual shipped bundle isn't re-resolved against it, so
-# `npm install -g npm@latest` alone doesn't pick up the fix. Surgically swap
-# just the vendored tar/ directory for the patched release (verified this
-# doesn't break npm: a real `npm install` still works fine against it) rather
-# than waiting on an upstream npm release that bumps its own bundle.
-RUN npm pack tar@7.5.21 --pack-destination /tmp --silent \
-  && rm -rf /usr/local/lib/node_modules/npm/node_modules/tar \
-  && mkdir -p /usr/local/lib/node_modules/npm/node_modules/tar \
-  && tar -xzf /tmp/tar-7.5.21.tgz -C /usr/local/lib/node_modules/npm/node_modules/tar --strip-components=1 \
-  && rm /tmp/tar-7.5.21.tgz
-
 # Chromium, matching whatever playwright version is in node_modules —
 # required at runtime by the FFF calendar scraper (cron job + manual POST
 # /fff-sync/run), not by the rest of the API. Debian's own packages drift
@@ -82,7 +63,20 @@ RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 # wrong one leaves a browser present but unusable at runtime
 # ("Chromium distribution 'chrome' is not found").
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN npx playwright install chrome
+# Installing the google-chrome-stable .deb drags in xdg-utils' *recommended* Perl modules
+# (libwww-perl, the SMTP/HTTPS helpers and IO::Socket::SSL under them) — Chrome itself depends
+# on none of them, and nothing in the image ever runs Perl. Purging the TLS one (and whatever
+# only it pulled in) removes CVE-2026-129892 (IO::Socket::SSL's outdated public suffix list,
+# unfixed in bookworm) instead of carrying it as a Trivy exception.
+# npm is only needed for this one `npx` call: the container starts with plain `node` and the
+# deploy never runs npm inside it. Deleting npm (and corepack) right after drops every copy of
+# tar/picomatch/sigstore... they vendor — a recurring source of Trivy failures for code the API
+# never runs — instead of upgrading npm and hand-patching its bundled tar on each new advisory.
+RUN npx playwright install chrome \
+  && apt-get purge -y --auto-remove libio-socket-ssl-perl \
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     fonts-liberation \
