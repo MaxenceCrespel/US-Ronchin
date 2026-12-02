@@ -33,7 +33,11 @@ on:
         required: false
         default: main
 
-# Un seul diagnostic à la fois, sans jamais en interrompre un en cours.
+# Un seul diagnostic à la fois, sans jamais en interrompre un en cours (en parallèle, deux
+# diagnostics pourraient ouvrir deux PR de correction). Limite de GitHub : un seul run reste en
+# attente, donc lors de plusieurs échecs rapprochés, un diagnostic intermédiaire peut être
+# annulé. C'est acceptable : le dernier échec est analysé, et un problème qui persiste refait
+# échouer la pipeline au passage nocturne suivant, qui le diagnostique à nouveau.
 concurrency:
   group: claude-ci-fix
   cancel-in-progress: false
@@ -185,7 +189,8 @@ jobs:
                   faille, statut du correctif avec la source, pourquoi elle n'est pas atteignable
                   ici, quand y revenir.
                c. « issue », urgent : la faille est atteignable et sans correctif. Pas
-                  d'exception. Titre commençant par « Urgent : ».
+                  d'exception. Titre commençant par « Urgent : » et contenant l'identifiant de la
+                  faille (CVE-… ou GHSA-…), qui sert à retrouver une issue déjà ouverte.
                d. « issue », passager : échec sans lien avec le code (registre ou réseau
                   indisponible, serveur injoignable, test Cypress instable). Recommande de relancer.
                e. « none » : rien à faire (déjà corrigé dans le code extrait).
@@ -471,8 +476,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           title=$(head -n1 .ci-failure/title.txt)
+          # Dédoublonnage : même titre, ou même identifiant de faille (stable même si l'agent
+          # reformule le titre d'une nuit à l'autre).
+          id=$(grep -o -E 'CVE-[0-9]{4}-[0-9]+|GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}' <<< "$title" | head -n1 || true)
           existing=$(gh issue list --label ci-auto-fix --state open --limit 100 --json number,title \
-            | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
+            | jq -r --arg t "$title" --arg id "$id" \
+                '[.[] | select(.title == $t or ($id != "" and (.title | contains($id))))][0].number // empty')
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body-file .ci-failure/body.md
           else
