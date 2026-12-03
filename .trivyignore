@@ -298,3 +298,24 @@ CVE-2026-107494
 # visits the trusted FFF domain. Revisit once Debian ships a fixed libzstd for bookworm, or
 # when the runtime image moves to trixie.
 CVE-2026-124851
+
+# Two HIGH findings on the apps/api image (CI run of 2026-12-03), both Debian 12 packages with
+# Status: affected and an EMPTY Fixed Version column in the Trivy report. Checked on
+# security-tracker.debian.org on 2026-12-03: bookworm is listed as vulnerable for both, no fixed
+# bookworm build exists (`apt-get upgrade` already runs in the Dockerfile and has nothing newer).
+#   - CVE-2026-34990: libcups2 2.4.2-3+deb12u11 (CUPS <= 2.4.16, a local unprivileged user makes
+#     cupsd authenticate to a malicious localhost IPP service and then creates a file-based
+#     printer queue to overwrite arbitrary files as root). Fixed only in unstable (2.4.17-1);
+#     Debian marks it "Minor issue" / no-dsa for bookworm. Not reachable: libcups2 is only the
+#     client library installed as one of headless Chrome's runtime libraries (explicit entry in
+#     the Dockerfile's apt-get install block); no cupsd runs in this container, no printer
+#     exists and nothing here ever submits a print job. Same reasoning as CVE-2026-55453 above.
+#   - CVE-2026-137992: libexpat1 2.5.0-1+deb12u5 (DoS, quadratic CPU cost from duplicate
+#     #IMPLIED/#REQUIRED attribute declarations in an internal DTD subset). No fixed version and
+#     no urgency listed by Debian. Not reachable: the API never parses XML itself, and Chrome
+#     only visits one fixed, trusted FFF domain over HTTPS, so no attacker-supplied DTD reaches
+#     expat. Same reasoning as the other libexpat1 entries above.
+# Revisit by rebuilding the image or checking `apt-cache policy libcups2 libexpat1` once Debian
+# publishes fixes, and drop the entries then.
+CVE-2026-34990
+CVE-2026-137992
