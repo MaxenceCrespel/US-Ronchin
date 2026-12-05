@@ -1,10 +1,33 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { BadgeRarity, BadgeStatus } from '@/lib/types'
+import type { BadgeRarity } from '@/lib/types'
 import { RARITY_LABELS } from '@/features/badges/BadgesGrid'
 
 type Phase = 'closed' | 'charging' | 'opening' | 'revealed'
+
+/** The tier a badge stood at before going up — an evolving badge takes the name, emoji and
+ * rarity of the tier reached, so the old medal is a different one. */
+export interface PreviousTier {
+  tierIndex: number
+  title: string
+  emoji: string
+  rarity: BadgeRarity
+}
+
+/** One badge to reveal — a first tier (a sealed medallion cracks open), or a tier upgrade
+ * (`previous` set: the old medal evolves into the new one). */
+export interface BadgeReveal {
+  key: string
+  rarity: BadgeRarity
+  title: string
+  emoji: string
+  description: string
+  /** Tier reached and number of tiers, for an evolving badge (the steps under the medal). */
+  tierIndex?: number
+  tierCount?: number
+  previous?: PreviousTier | null
+}
 
 interface OrbitRing {
   count: number
@@ -93,28 +116,101 @@ function buildFragments(count: number): Fragment[] {
   })
 }
 
+/** The minted coin itself — rim, bevel and face in the rarity's metal, the emoji on top. */
+function Medal({ cfg, emoji, className }: { cfg: RarityConfig; emoji: string; className?: string }) {
+  return (
+    <div
+      className={cn('badge-reveal-medal', className)}
+      style={{
+        '--c1': cfg.c1,
+        '--c2': cfg.c2,
+        '--c3': cfg.c3,
+        '--tilt-amp': `${cfg.tiltAmp}deg`,
+        '--tilt-scale': cfg.tiltScale,
+        '--rim-pad': `${cfg.rimPad}px`,
+      } as CSSProperties}
+    >
+      <div className="badge-reveal-edge" />
+      <div className="badge-reveal-rim" />
+      <div className="badge-reveal-bevel" />
+      <div className="badge-reveal-face">
+        <div className="badge-reveal-gloss" />
+        <div className="badge-reveal-sweep" />
+        <div className="badge-reveal-sweep2" />
+        <span className="badge-reveal-emoji">{emoji}</span>
+      </div>
+    </div>
+  )
+}
+
+/** The badge's tiers as a row of steps — the ones held before stay lit, the ones just reached
+ * pop in (in the new rarity's color) once the evolution lands. */
+function TierPips({
+  count,
+  reached,
+  before,
+  color,
+  animate,
+}: {
+  count: number
+  reached: number
+  before: number
+  color: string
+  animate: boolean
+}) {
+  return (
+    <div className="flex items-center gap-2" aria-label={`Palier ${reached + 1} sur ${count}`}>
+      {Array.from({ length: count }, (_, i) => {
+        const fresh = i > before && i <= reached
+        return (
+          <span
+            key={i}
+            className={cn('badge-tier-pip block size-2.5 rounded-full', fresh && animate && 'new')}
+            style={{
+              background: i <= before ? 'rgba(255,255,255,0.7)' : fresh && animate ? color : 'transparent',
+              border: i <= reached && (i <= before || animate) ? 'none' : '1.5px solid rgba(255,255,255,0.3)',
+              boxShadow: fresh && animate ? `0 0 10px 2px ${color}` : undefined,
+              animationDelay: fresh ? `${(i - before - 1) * 180 + 150}ms` : undefined,
+            }}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
 /** Full-screen "sealed medallion" reveal for newly-earned badges — tap the seal, watch it
  * crack and shatter into light, then the badge settles as a metallic coin that keeps
  * tilting gently in place. Every layer of the effect (ray shafts, orbiting sparkles, the
  * coin's own tilt/shimmer, the ground glow beneath it) scales up with rarity — common is
  * deliberately understated, legendary is the full spectacle — so the escalation reads at a
- * glance instead of just being a different accent color on an identical animation. */
-export function BadgePackReveal({ queue, onDone }: { queue: BadgeStatus[]; onDone: () => void }) {
+ * glance instead of just being a different accent color on an identical animation.
+ *
+ * A tier upgrade plays an evolution instead of the seal: the old medal (its own metal and
+ * emoji) charges up — light flowing in, white flashes coming faster and faster — then bursts
+ * into the new tier's medal while the new step lights up. */
+export function BadgePackReveal({ queue, onDone }: { queue: BadgeReveal[]; onDone: () => void }) {
   const [index, setIndex] = useState(0)
   const [phase, setPhase] = useState<Phase>('closed')
   const [coinActive, setCoinActive] = useState(false)
   const [shards, setShards] = useState<Fragment[]>([])
   const [sparks, setSparks] = useState<Fragment[]>([])
+  const [inflow, setInflow] = useState<Fragment[]>([])
 
   const badge = queue[index]
   const rarity: BadgeRarity = badge?.rarity ?? 'COMMON'
   const cfg = RARITY_CONFIG[rarity]
+  const previous = badge?.previous ?? null
+  const evolving = previous !== null
+  const fromCfg = previous ? RARITY_CONFIG[previous.rarity] : cfg
+  // An evolution builds up longer than a seal cracking: it's the moment of passing a cap.
+  const chargeMs = evolving ? 1700 + cfg.tier * 150 : cfg.charge
 
   // Phase sequencing — each phase arms the next one after its own duration, mirroring the
   // old anime.js timeline but driven by plain state instead of imperative refs.
   useEffect(() => {
     if (phase === 'charging') {
-      const t = setTimeout(() => setPhase('opening'), cfg.charge)
+      const t = setTimeout(() => setPhase('opening'), chargeMs)
       return () => clearTimeout(t)
     }
     if (phase === 'opening') {
@@ -126,7 +222,13 @@ export function BadgePackReveal({ queue, onDone }: { queue: BadgeStatus[]; onDon
       const t = setTimeout(() => setCoinActive(true), 800)
       return () => clearTimeout(t)
     }
-  }, [phase, cfg.charge])
+  }, [phase, chargeMs])
+
+  useEffect(() => {
+    if (phase !== 'charging' || !evolving) return
+    setInflow(buildFragments(14).map((f) => ({ ...f, delay: Math.random() * 900 })))
+    return () => setInflow([])
+  }, [phase, evolving])
 
   useEffect(() => {
     if (phase !== 'opening') return
@@ -151,6 +253,7 @@ export function BadgePackReveal({ queue, onDone }: { queue: BadgeStatus[]; onDon
     setCoinActive(false)
     setShards([])
     setSparks([])
+    setInflow([])
     if (index + 1 < queue.length) {
       setIndex((i) => i + 1)
     } else {
@@ -193,17 +296,44 @@ export function BadgePackReveal({ queue, onDone }: { queue: BadgeStatus[]; onDon
         />
 
         <div
-          className={cn('badge-reveal-medal-wrap', phase === 'closed' && 'idle-breathe', phase === 'charging' && 'charging')}
-          style={{ '--charge-ms': `${cfg.charge}ms` } as CSSProperties}
+          className={cn(
+            'badge-reveal-medal-wrap',
+            phase === 'closed' && 'idle-breathe',
+            phase === 'charging' && (evolving ? 'evolving' : 'charging'),
+          )}
+          style={{ '--charge-ms': `${chargeMs}ms` } as CSSProperties}
         >
-          <div className={cn('badge-reveal-seal', phase !== 'closed' && 'cracking', opened && 'shattered')}>
-            <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.4">
-              <path d="M12 2 4 6v6c0 5 3.5 9 8 10 4.5-1 8-5 8-10V6l-8-4Z" />
-            </svg>
-            <span className={cn('badge-reveal-tap-hint', phase !== 'closed' && 'hide')}>
-              Touche pour révéler
-            </span>
-          </div>
+          {previous ? (
+            <>
+              <Medal cfg={fromCfg} emoji={previous.emoji} className={cn('from', opened && 'gone')} />
+              <div className={cn('badge-evolve-flicker', phase === 'charging' && 'run')} />
+              {inflow.map((f) => (
+                <span
+                  key={f.id}
+                  className="badge-evolve-inflow"
+                  style={{
+                    '--dx': `${f.dx * 1.2}px`,
+                    '--dy': `${f.dy * 1.2}px`,
+                    animationDelay: `${f.delay}ms`,
+                    background: cfg.c1,
+                    boxShadow: `0 0 8px 2px ${cfg.glow}`,
+                  } as CSSProperties}
+                />
+              ))}
+              <span className={cn('badge-reveal-tap-hint', phase !== 'closed' && 'hide')}>
+                Touche pour faire évoluer
+              </span>
+            </>
+          ) : (
+            <div className={cn('badge-reveal-seal', phase !== 'closed' && 'cracking', opened && 'shattered')}>
+              <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.4">
+                <path d="M12 2 4 6v6c0 5 3.5 9 8 10 4.5-1 8-5 8-10V6l-8-4Z" />
+              </svg>
+              <span className={cn('badge-reveal-tap-hint', phase !== 'closed' && 'hide')}>
+                Touche pour révéler
+              </span>
+            </div>
+          )}
 
           <div
             className={cn('badge-reveal-halo', revealed && 'show')}
@@ -260,35 +390,13 @@ export function BadgePackReveal({ queue, onDone }: { queue: BadgeStatus[]; onDon
             )
           })}
 
-          <div
-            className={cn('badge-reveal-medal', opened && 'show', coinActive && 'idle-coin')}
-            style={{
-              '--c1': cfg.c1,
-              '--c2': cfg.c2,
-              '--c3': cfg.c3,
-              '--tilt-amp': `${cfg.tiltAmp}deg`,
-              '--tilt-scale': cfg.tiltScale,
-              '--rim-pad': `${cfg.rimPad}px`,
-            } as CSSProperties}
-          >
-            <div className="badge-reveal-edge" />
-            <div className="badge-reveal-rim" />
-            <div className="badge-reveal-bevel" />
-            <div className="badge-reveal-face">
-              <div className="badge-reveal-gloss" />
-              <div className="badge-reveal-sweep" />
-              <div className="badge-reveal-sweep2" />
-              <span className="relative z-[2] text-5xl drop-shadow-[0_3px_5px_rgba(0,0,0,0.45)]">
-                {badge.emoji}
-              </span>
-            </div>
-          </div>
+          <Medal cfg={cfg} emoji={badge.emoji} className={cn(opened && 'show', coinActive && 'idle-coin')} />
 
           {phase === 'closed' && (
             <button
               type="button"
               onClick={openPack}
-              aria-label="Révéler le badge"
+              aria-label={evolving ? 'Faire évoluer le badge' : 'Révéler le badge'}
               className="absolute -inset-5 z-[6] cursor-pointer rounded-full"
             />
           )}
@@ -305,19 +413,42 @@ export function BadgePackReveal({ queue, onDone }: { queue: BadgeStatus[]; onDon
         />
       </div>
 
+      {evolving && !revealed && badge.tierCount && badge.tierCount > 1 && (
+        <div className="flex flex-col items-center gap-2 text-center text-white">
+          <p className="text-sm font-bold">{previous!.title}</p>
+          <TierPips count={badge.tierCount} reached={previous!.tierIndex} before={previous!.tierIndex} color={cfg.labelColor} animate={false} />
+        </div>
+      )}
+
       {revealed && (
         <div className="badge-reveal-info flex max-w-xs flex-col items-center gap-1.5 text-center text-white">
           <p
             className="text-[11px] font-bold tracking-[0.25em] uppercase"
             style={{ color: cfg.labelColor }}
           >
-            {RARITY_LABELS[rarity]} · Badge débloqué !
+            {RARITY_LABELS[rarity]} · {evolving ? 'Évolution !' : 'Badge débloqué !'}
           </p>
           <span className="h-0.5 w-8 rounded-full opacity-70" style={{ background: cfg.labelColor }} />
-          <p className="text-xl font-extrabold tracking-tight">
-            {badge.title}
-            {badge.count > 1 && <span className="text-white/70"> ×{badge.count}</span>}
-          </p>
+          <p className="text-xl font-extrabold tracking-tight">{badge.title}</p>
+          {previous && (
+            <p className="text-xs text-white/60">
+              Avant : {previous.emoji} {previous.title}
+            </p>
+          )}
+          {badge.tierCount && badge.tierCount > 1 && badge.tierIndex !== undefined && (
+            <div className="my-1 flex flex-col items-center gap-1">
+              <TierPips
+                count={badge.tierCount}
+                reached={badge.tierIndex}
+                before={previous?.tierIndex ?? -1}
+                color={cfg.labelColor}
+                animate
+              />
+              <p className="text-[11px] text-white/50">
+                Palier {badge.tierIndex + 1} / {badge.tierCount}
+              </p>
+            </div>
+          )}
           <p className="text-sm text-white/70">{badge.description}</p>
           <Button
             className="mt-4 bg-[linear-gradient(180deg,#ffdf66_0%,var(--club-gold)_55%,#b8850a_100%)] font-extrabold text-[#1a1200] shadow-[0_10px_24px_-8px_rgba(244,180,0,0.55),inset_0_1px_0_rgba(255,255,255,0.6),inset_0_-2px_2px_rgba(0,0,0,0.15)] hover:opacity-95"

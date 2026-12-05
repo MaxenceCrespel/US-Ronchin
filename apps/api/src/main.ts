@@ -35,6 +35,19 @@ async function runPreBootstrapMigrations() {
         END IF;
       END $$;
     `);
+    // Foot/header goals became ordinary goals (GoalType lost FOOT and HEAD) — cleared first so
+    // synchronize can rebuild the enum type without hitting values it no longer has.
+    await client.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_name = 'match_events' AND column_name = 'goal_type'
+        ) THEN
+          UPDATE match_events SET goal_type = NULL WHERE goal_type::text IN ('FOOT', 'HEAD');
+        END IF;
+      END $$;
+    `);
   } finally {
     await client.end();
   }

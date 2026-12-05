@@ -39,9 +39,13 @@ describe('season data (real stack)', () => {
   it('a striker who scored earns goal badges; the badge grid is complete', async () => {
     const mine = await get(p[8], '/api/badges/me');
     expect(mine.status).toBe(200);
-    const earned = mine.body.filter((b: { earned: boolean }) => b.earned).map((b: { key: string }) => b.key);
-    expect(earned).toContain('hat_trick');
-    expect(mine.body.length).toBeGreaterThan(30);
+    const earned = mine.body.badges
+      .filter((b: { earned: boolean }) => b.earned)
+      .map((b: { key: string; tierIndex: number }) => [b.key, b.tierIndex]);
+    // A hat-trick (or better) is at least the second tier of the multi-goal badge.
+    expect(earned.find(([key]: [string]) => key === 'chapeau')?.[1]).toBeGreaterThanOrEqual(1);
+    expect(mine.body.badges).toHaveLength(42);
+    expect(mine.body.season).toBe(mine.body.currentSeason);
     const keeper = await get(p[0], '/api/badges/me');
     expect(keeper.status).toBe(200);
     // the sub and a non-scorer are evaluated too
@@ -60,12 +64,12 @@ describe('season data (real stack)', () => {
     expect((await get(coach, `/api/badges/users/${p[8].user.id}`)).status).toBe(403);
     expect((await get(admin, `/api/badges/users/${p[8].user.id}`)).status).toBe(200);
     expect((await get(admin, `/api/badges/users/${p[8].user.id}/level`)).status).toBe(200);
-    const grant = await t.http().post('/api/badges/holders/hat_trick/grant').set(bearer(admin.token)).send({ userId: p[0].user.id });
+    const grant = await t.http().post('/api/badges/holders/chapeau/grant').set(bearer(admin.token)).send({ userId: p[0].user.id });
     expect(grant.status).toBeLessThan(300);
-    expect((await t.http().post('/api/badges/holders/hat_trick/grant').set(bearer(coach.token)).send({ userId: p[0].user.id })).status).toBe(403);
-    const revoke = await t.http().delete(`/api/badges/holders/hat_trick/${p[0].user.id}`).set(bearer(admin.token));
+    expect((await t.http().post('/api/badges/holders/chapeau/grant').set(bearer(coach.token)).send({ userId: p[0].user.id })).status).toBe(403);
+    const revoke = await t.http().delete(`/api/badges/holders/chapeau/${p[0].user.id}`).set(bearer(admin.token));
     expect(revoke.status).toBeLessThan(300);
-    const revokeAll = await t.http().delete('/api/badges/holders/hat_trick').set(bearer(admin.token));
+    const revokeAll = await t.http().delete('/api/badges/holders/chapeau').set(bearer(admin.token));
     expect(revokeAll.status).toBeLessThan(300);
   });
 

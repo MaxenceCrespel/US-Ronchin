@@ -3,8 +3,8 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './render-app'
 import { fakeApi, fixtures, meta } from './fake-api'
-import { saveSeenBadges } from '@/lib/badge-seen'
-import type { BadgeStatus } from '@/lib/types'
+import { saveSeenBadges, seenBadgeKey } from '@/lib/badge-seen'
+import type { BadgeCard, BadgeStatus } from '@/lib/types'
 
 const settle = (ms = 500) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
 
@@ -103,11 +103,18 @@ describe('badge holders panel (admin)', () => {
 })
 
 describe('badge unlock watcher', () => {
-  it('celebrates a badge earned since this device last looked', async () => {
-    const mine = fixtures.roles.player['/badges/me'] as BadgeStatus[]
-    const earned = mine.find((b) => b.earned)!
-    // pretend the device had recorded one fewer of this badge
-    saveSeenBadges(fixtures.roles.player['/users/me'] ? (fixtures.roles.player['/users/me'] as { id: string }).id : '', { [earned.key]: Math.max(0, earned.count - 1) })
+  const card = () => fixtures.roles.player['/badges/me'] as BadgeCard
+  const seenId = (b: BadgeStatus) => seenBadgeKey(b.key, b.scope === 'SEASON' ? card().season : '')
+
+  it('celebrates a badge tier reached since this device last looked', async () => {
+    const earned = card().badges.filter((b) => b.earned)
+    expect(earned.length).toBeGreaterThan(0)
+    // pretend the device had recorded one tier fewer of the first one
+    const id = (fixtures.roles.player['/users/me'] as { id: string }).id
+    saveSeenBadges(id, {
+      ...Object.fromEntries(earned.map((b) => [seenId(b), b.tierIndex + 1])),
+      [seenId(earned[0])]: earned[0].tierIndex,
+    })
     renderApp('/', 'player')
     await settle(1200)
     expect(screen.queryByRole('button', { name: 'Révéler le badge' })).toBeInTheDocument()
@@ -115,9 +122,8 @@ describe('badge unlock watcher', () => {
   })
 
   it('stays quiet when nothing is new', async () => {
-    const mine = fixtures.roles.player['/badges/me'] as BadgeStatus[]
     const id = (fixtures.roles.player['/users/me'] as { id: string }).id
-    saveSeenBadges(id, Object.fromEntries(mine.filter((b) => b.earned).map((b) => [b.key, b.count])))
+    saveSeenBadges(id, Object.fromEntries(card().badges.filter((b) => b.earned).map((b) => [seenId(b), b.tierIndex + 1])))
     renderApp('/', 'player')
     await settle(1000)
     expect(screen.queryByRole('button', { name: 'Révéler le badge' })).toBeNull()

@@ -97,6 +97,8 @@ export interface CompositionEntryInput {
   shirtNumber?: number
   formationX?: number
   formationY?: number
+  /** Exact position of the formation slot ("DG", "MDF", "BU"...) — starters only. */
+  slotCode?: string
   note?: string
 }
 

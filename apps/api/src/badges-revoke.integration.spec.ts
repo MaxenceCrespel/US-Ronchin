@@ -38,7 +38,7 @@ describe('match-derived badges are taken back when the data changes (real stack)
   const earned = async (u: TestUser, key: string) => {
     const res = await t.http().get('/api/badges/me').set(auth(u));
     expect(res.status).toBe(200);
-    return res.body.find((b: { key: string }) => b.key === key).earned;
+    return res.body.badges.find((b: { key: string }) => b.key === key).earned;
   };
 
   beforeAll(async () => {

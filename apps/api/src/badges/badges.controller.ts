@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user';
@@ -10,20 +10,26 @@ import { BadgesService } from './badges.service';
 export class BadgesController {
   constructor(private readonly badgesService: BadgesService) {}
 
+  // ?season=2025-2026 shows that past season's card (season badges and level); career badges
+  // are always shown as they stand today.
   @Get('me')
-  getMine(@CurrentUser() currentUser: AuthenticatedUser) {
-    return this.badgesService.getForUser(currentUser.id);
+  getMine(@CurrentUser() currentUser: AuthenticatedUser, @Query('season') season?: string) {
+    return this.badgesService.getForUser(currentUser.id, season);
   }
 
   // Admin-only — a coach doesn't get to browse anyone's badge grid, only the admin does
   // (see push-notifications.controller.ts's subscribed-users for the same split, since
   // RolesGuard can't express "admin but not coach" through @Roles(...)).
   @Get('users/:userId')
-  getForUser(@Param('userId') userId: string, @CurrentUser() currentUser: AuthenticatedUser) {
+  getForUser(
+    @Param('userId') userId: string,
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Query('season') season?: string,
+  ) {
     if (currentUser.role !== UserRole.SUPERADMIN) {
       throw new ForbiddenException();
     }
-    return this.badgesService.getForUser(userId);
+    return this.badgesService.getForUser(userId, season);
   }
 
   // Admin-only reverse lookup — for every badge, who holds it. Same access rule as
@@ -42,13 +48,13 @@ export class BadgesController {
   @Post('holders/:key/grant')
   grant(
     @Param('key') key: string,
-    @Body() body: { userId: string },
+    @Body() body: { userId: string; tier?: number },
     @CurrentUser() currentUser: AuthenticatedUser,
   ) {
     if (currentUser.role !== UserRole.SUPERADMIN) {
       throw new ForbiddenException();
     }
-    return this.badgesService.grantManually(body.userId, key);
+    return this.badgesService.grantManually(body.userId, key, body.tier);
   }
 
   @Delete('holders/:key/:userId')

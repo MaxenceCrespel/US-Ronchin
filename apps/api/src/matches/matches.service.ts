@@ -229,7 +229,10 @@ export class MatchesService {
     );
 
     const keepIds = new Set<string>();
-    const toSave = dto.entries.map((entry) => {
+    const toSave = dto.entries.map((dtoEntry) => {
+      // A player moved to the bench (or no longer given a slot) must not keep the slot code of
+      // an earlier save — merge() would otherwise leave the old value in place.
+      const entry = { ...dtoEntry, slotCode: dtoEntry.isStarter ? (dtoEntry.slotCode ?? null) : null };
       const matched =
         (entry.id ? existingById.get(entry.id) : undefined) ??
         (entry.userId ? existingByUserId.get(entry.userId) : undefined);

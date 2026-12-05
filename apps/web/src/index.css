@@ -479,7 +479,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transform-style: preserve-3d;
 }
 .badge-reveal-medal.show {
   /* Set statically, not just via badge-medal-pop's fill-forwards — the idle-coin class
@@ -567,6 +566,16 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
+}
+/* The emoji is lifted with a text-shadow, not a filter: a filtered child inside the coin's
+   animated perspective transform is dropped from the paint by Firefox (the medal showed with
+   an empty face). */
+.badge-reveal-emoji {
+  position: relative;
+  z-index: 2;
+  font-size: 3rem;
+  line-height: 1;
+  text-shadow: 0 3px 5px rgba(0, 0, 0, 0.45);
 }
 .badge-reveal-gloss {
   position: absolute;
@@ -670,6 +679,151 @@
   animation: pop-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+/* Evolution (tier upgrade) — the old medal swells and trembles while light flows into it and
+   white flashes come faster and faster, until it bursts into the new tier's medal. */
+.badge-reveal-medal.from {
+  opacity: 1;
+  transform: none;
+  transition: opacity 180ms ease-out, transform 180ms ease-out;
+}
+.badge-reveal-medal.from.gone {
+  opacity: 0;
+  transform: scale(1.3);
+}
+.badge-reveal-medal-wrap.evolving {
+  animation: badge-evolve-swell var(--charge-ms, 1700ms) ease-in forwards;
+}
+@keyframes badge-evolve-swell {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  30% {
+    transform: scale(1.02) rotate(-1deg);
+  }
+  50% {
+    transform: scale(1.05) rotate(1.5deg);
+  }
+  65% {
+    transform: scale(1.07) rotate(-2deg);
+  }
+  80% {
+    transform: scale(1.1) rotate(2.5deg);
+  }
+  90% {
+    transform: scale(1.12) rotate(-2.5deg);
+  }
+  100% {
+    transform: scale(1.16) rotate(0deg);
+  }
+}
+.badge-evolve-flicker {
+  position: absolute;
+  inset: 4px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 36px 10px rgba(255, 255, 255, 0.55);
+  opacity: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.badge-evolve-flicker.run {
+  animation: badge-evolve-flicker var(--charge-ms, 1700ms) linear forwards;
+}
+@keyframes badge-evolve-flicker {
+  0%,
+  14% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.8;
+  }
+  26% {
+    opacity: 0;
+  }
+  38% {
+    opacity: 0.85;
+  }
+  45% {
+    opacity: 0;
+  }
+  54% {
+    opacity: 0.9;
+  }
+  59% {
+    opacity: 0;
+  }
+  66% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0;
+  }
+  76% {
+    opacity: 0.95;
+  }
+  79% {
+    opacity: 0;
+  }
+  84% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 0.15;
+  }
+  90% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 0.25;
+  }
+  95%,
+  100% {
+    opacity: 1;
+  }
+}
+.badge-evolve-inflow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 999px;
+  opacity: 0;
+  z-index: 5;
+  pointer-events: none;
+  animation: badge-evolve-inflow 800ms ease-in infinite;
+}
+@keyframes badge-evolve-inflow {
+  0% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(1.4);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.3);
+  }
+}
+.badge-tier-pip {
+  transition: background 0.2s ease;
+}
+.badge-tier-pip.new {
+  animation: badge-pip-pop 520ms cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+@keyframes badge-pip-pop {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .badge-reveal-rays.show,
   .badge-reveal-rays2.show,
@@ -679,8 +833,15 @@
   .badge-reveal-halo.show,
   .badge-reveal-orbit span,
   .badge-reveal-medal.idle-coin .badge-reveal-sweep,
-  .badge-reveal-medal.idle-coin .badge-reveal-sweep2 {
+  .badge-reveal-medal.idle-coin .badge-reveal-sweep2,
+  .badge-reveal-medal-wrap.evolving,
+  .badge-evolve-inflow,
+  .badge-tier-pip.new {
     animation: none;
+  }
+  .badge-evolve-flicker.run {
+    animation: none;
+    opacity: 0.6;
   }
 }
 

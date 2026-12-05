@@ -39,10 +39,13 @@ describe('badges count only matches actually played (real stack)', () => {
     return id;
   };
 
+  // Routard and L'Intérimaire are season badges: the scenarios sit in a fixed past season so
+  // that the day the suite runs never splits them across 1 August.
+  const SEASON = '2025-2026';
   const earned = async (u: TestUser, key: string) => {
-    const res = await t.http().get('/api/badges/me').set(auth(u));
+    const res = await t.http().get(`/api/badges/me?season=${SEASON}`).set(auth(u));
     expect(res.status).toBe(200);
-    return res.body.find((b: { key: string }) => b.key === key).earned;
+    return res.body.badges.find((b: { key: string }) => b.key === key).earned;
   };
 
   let upcomingAwayMatchId: string;
@@ -55,17 +58,17 @@ describe('badges count only matches actually played (real stack)', () => {
     calendarGap = await t.createUser({});
 
     // Four away matches played, a fifth only convoked (still to be played).
-    for (const offset of [-20, -15, -10, -5]) await match(dayOffset(offset), [traveller]);
+    for (const date of ['2025-09-06', '2025-09-13', '2025-09-20', '2025-09-27']) await match(date, [traveller]);
     upcomingAwayMatchId = await match(dayOffset(7), [traveller], { played: false });
 
     // Away for 40 days while the team kept playing without him.
-    await match(dayOffset(-300), [away]);
-    await match(dayOffset(-280), []);
-    await match(dayOffset(-260), [away]);
+    await match('2025-10-04', [away]);
+    await match('2025-10-25', []);
+    await match('2025-11-15', [away]);
 
     // 40 days between two matches, but nobody played in between.
-    await match(dayOffset(-200), [calendarGap]);
-    await match(dayOffset(-160), [calendarGap]);
+    await match('2025-12-06', [calendarGap]);
+    await match('2026-01-17', [calendarGap]);
   });
   afterAll(() => t.close());
 
@@ -74,7 +77,7 @@ describe('badges count only matches actually played (real stack)', () => {
   });
 
   it('counts it once the match is played', async () => {
-    await t.http().patch(`/api/matches/${upcomingAwayMatchId}`).set(auth(coach)).send({ date: dayOffset(-1) });
+    await t.http().patch(`/api/matches/${upcomingAwayMatchId}`).set(auth(coach)).send({ date: '2025-10-11' });
     await t
       .http()
       .patch(`/api/matches/${upcomingAwayMatchId}`)

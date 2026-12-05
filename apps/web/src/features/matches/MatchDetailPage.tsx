@@ -76,7 +76,7 @@ import { bandForY, PitchFormationEditor } from './PitchFormationEditor'
 import { PostMatchPitchView } from './PostMatchPitchView'
 import { PlayerSpotlightCard, PlayerSpotlightCarousel } from './PlayerSpotlightCard'
 import { guestFullName, shortName } from './name-format'
-import { DEFAULT_FORMATION, FORMATIONS, guessFormation } from './formations'
+import { DEFAULT_FORMATION, FORMATIONS, guessFormation, slotCodesForLayout, splitByRatio } from './formations'
 import { optimisticAttendance } from '@/lib/optimistic-attendance'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { PositionLegend } from '@/components/PositionLegend'
@@ -115,18 +115,6 @@ function shuffle<T>(arr: T[]): T[] {
     ;[result[i], result[j]] = [result[j], result[i]]
   }
   return result
-}
-
-function splitByRatio(total: number, ratios: number[]): number[] {
-  const sum = ratios.reduce((a, b) => a + b, 0)
-  const raw = ratios.map((r) => (r / sum) * total)
-  const floors = raw.map(Math.floor)
-  const remainder = total - floors.reduce((a, b) => a + b, 0)
-  const order = raw
-    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
-    .sort((a, b) => b.frac - a.frac)
-  for (let k = 0; k < remainder; k++) floors[order[k].i] += 1
-  return floors
 }
 
 /** Lays out the chosen formation's slots; the coach can still drag players to fine-tune afterwards. */
@@ -200,8 +188,6 @@ function OwnGoalIcon({ size = 'md' }: { size?: 'sm' | 'md' }) {
 }
 
 const GOAL_TYPE_LABELS: Record<GoalType, string> = {
-  FOOT: 'Du pied',
-  HEAD: 'De la tête',
   PENALTY: 'Pénalty',
   OWN_GOAL: 'Contre son camp',
 }
@@ -820,6 +806,9 @@ export function MatchDetailPage() {
     () => layoutForFormation(formation, slotOrder),
     [formation, slotOrder],
   )
+  // Exact position of each starter's slot ("DG", "MDF"...) — saved with the composition for the
+  // Polyvalent badge, which counts exact positions rather than lines.
+  const formationSlotCodes = useMemo(() => slotCodesForLayout(formation, slotOrder), [formation, slotOrder])
 
   function swapSlots(a: string, b: string) {
     setSlotOrder((prev) => {
@@ -875,6 +864,7 @@ export function MatchDetailPage() {
               position: pos ? bandForY(pos.y) : undefined,
               formationX: pos?.x,
               formationY: pos?.y,
+              slotCode: formationSlotCodes[key],
               note,
             }
           }),
@@ -2144,24 +2134,21 @@ export function MatchDetailPage() {
                 </div>
               ) : eventFlowStep === 'goalType' ? (
                 <div className="flex flex-col gap-2">
-                  <p className="text-sm font-medium">Type de but (optionnel)</p>
+                  <p className="text-sm font-medium">C'était un penalty ?</p>
                   <div className="flex flex-wrap gap-2">
-                    {(Object.entries(GOAL_TYPE_LABELS) as [GoalType, string][]).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => pickGoalType(value)}
-                        className="border-input hover:bg-accent rounded-full border px-3 py-1.5 text-sm font-medium"
-                      >
-                        {label}
-                      </button>
-                    ))}
+                    <button
+                      type="button"
+                      onClick={() => pickGoalType('PENALTY')}
+                      className="border-input hover:bg-accent rounded-full border px-3 py-1.5 text-sm font-medium"
+                    >
+                      Oui, penalty
+                    </button>
                     <button
                       type="button"
                       onClick={() => pickGoalType(undefined)}
-                      className="text-muted-foreground hover:bg-accent rounded-full border border-dashed px-3 py-1.5 text-sm"
+                      className="border-input hover:bg-accent rounded-full border px-3 py-1.5 text-sm font-medium"
                     >
-                      Peu importe
+                      Non
                     </button>
                   </div>
                 </div>

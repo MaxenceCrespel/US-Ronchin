@@ -70,6 +70,12 @@ export class CompositionEntryDto {
   @Max(100)
   formationY?: number;
 
+  /** Code of the formation slot a starter occupies ("DG", "MDF", "BU"...). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(4)
+  slotCode?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(200)

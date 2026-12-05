@@ -19,7 +19,7 @@ import {
 import { useCelebration } from '@/lib/useCelebration'
 import { Confetti } from '@/components/Confetti'
 import type { AccountTier } from '@/lib/types'
-import { fetchBadgesForUser } from '@/features/badges/api'
+import { badgeCardKey, fetchMyBadges } from '@/features/badges/api'
 import { fetchMyTrophyCount } from '@/features/awards/api'
 
 /** A tappable row that navigates to a dedicated sub-page — this is the whole point of the
@@ -61,8 +61,8 @@ export function ProfilePage() {
 
   const levelQuery = useAccountLevel(user?.id ?? '')
   const badgesQuery = useQuery({
-    queryKey: ['badges', user?.id],
-    queryFn: () => fetchBadgesForUser(user!.id),
+    queryKey: badgeCardKey(user?.id ?? ''),
+    queryFn: () => fetchMyBadges(),
     enabled: !!user,
   })
   // Every source a trophy can come from — season (5 categories), the voted monthly one
@@ -97,8 +97,8 @@ export function ProfilePage() {
 
   if (!user) return null
 
-  const earnedCount = badgesQuery.data?.filter((b) => b.earned).length
-  const badgesTotal = badgesQuery.data?.length
+  const earnedCount = badgesQuery.data?.badges.filter((b) => b.earned).length
+  const badgesTotal = badgesQuery.data?.badges.length
 
   return (
     <div className="flex flex-col gap-4">
@@ -118,7 +118,9 @@ export function ProfilePage() {
           >
             <Pencil className="size-4" />
           </Link>
-          <div className="flex items-center gap-4 pr-14">
+          {/* min-w-0: CardHeader is a grid, and a grid item won't shrink below its content —
+              a long name then stretched the row past the screen (sideways scroll on phones). */}
+          <div className="flex min-w-0 items-center gap-4 pr-14">
             {levelQuery.data ? (
                 <AccountLevelDialog level={levelQuery.data}>
                   <AccountLevelRing userId={user.id} ringWidth={4}>
@@ -142,7 +144,7 @@ export function ProfilePage() {
               )}
               <div className="min-w-0">
                 <CardTitle className="flex flex-wrap items-center gap-1.5 text-2xl">
-                  <span className="truncate">
+                  <span className="min-w-0 break-words">
                     {user.firstName} {user.lastName}
                   </span>
                   {levelQuery.data && (

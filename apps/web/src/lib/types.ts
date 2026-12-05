@@ -217,7 +217,8 @@ export interface MatchComposition {
 }
 
 export type MatchEventType = 'GOAL' | 'YELLOW_CARD' | 'RED_CARD'
-export type GoalType = 'FOOT' | 'HEAD' | 'PENALTY' | 'OWN_GOAL'
+/** Null for an ordinary goal. */
+export type GoalType = 'PENALTY' | 'OWN_GOAL'
 
 export interface MatchEvent {
   id: string
@@ -324,33 +325,63 @@ export type BadgeCategory =
 
 export type BadgeRarity = 'COMMON' | 'RARE' | 'EPIC' | 'LEGENDARY'
 
+/** CAREER badges accumulate forever; SEASON badges restart every August 1st, each past
+ * season keeping its own card. */
+export type BadgeScope = 'CAREER' | 'SEASON'
+
+export interface BadgeTierStatus {
+  /** Value to reach — null for a one-off badge (single tier). */
+  threshold: number | null
+  rarity: BadgeRarity
+  title: string
+  emoji: string
+  description: string
+  reachedAt: string | null
+}
+
 export interface BadgeStatus {
   key: string
   category: BadgeCategory
+  scope: BadgeScope
+  /** One tier for a one-off badge, up to four (Commun → Légendaire) for an evolving one. */
+  tiers: BadgeTierStatus[]
+  /** Highest tier reached, -1 when not earned yet. */
+  tierIndex: number
+  /** The tier reached (or the first one when not earned) — a badge shows under its tier's name. */
   rarity: BadgeRarity
   title: string
-  description: string
   emoji: string
+  description: string
   earned: boolean
   earnedAt: string | null
-  count: number
+  /** Toward the next tier (or the badge itself for a one-off with a count). */
   progress: { current: number; target: number } | null
+}
+
+/** A player's badges for one season: career badges as they stand today, plus that season's
+ * own badges and account level. */
+export interface BadgeCard {
+  season: string
+  currentSeason: string
+  seasons: string[]
+  level: AccountLevel
+  badges: BadgeStatus[]
 }
 
 export interface BadgeHolder {
   userId: string
   firstName: string
   lastName: string
-  count: number
+  tier: number
   earnedAt: string
+  manual: boolean
 }
 
 export interface BadgeHolderGroup {
   key: string
   category: BadgeCategory
-  rarity: BadgeRarity
-  title: string
-  emoji: string
+  scope: BadgeScope
+  tiers: { threshold: number | null; rarity: BadgeRarity; title: string; emoji: string }[]
   holders: BadgeHolder[]
 }
 
@@ -368,8 +399,14 @@ export interface PlayerTrainingHistoryEntry {
 
 export type AccountTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM' | 'DIAMOND' | 'RUBY'
 
+/** Account level for one season (everyone restarts at Bronze on August 1st). */
 export interface AccountLevel {
+  season: string
   score: number
+  /** Part of `score` brought by the career badges held at the end of that season. */
+  careerScore: number
+  /** Part of `score` brought by that season's own season badges. */
+  seasonScore: number
   tier: AccountTier
   nextTier: AccountTier | null
   nextTierScore: number | null

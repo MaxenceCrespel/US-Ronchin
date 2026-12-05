@@ -14,10 +14,9 @@ export enum MatchEventType {
   RED_CARD = 'RED_CARD',
 }
 
-/** Only meaningful for GOAL events — mirrors the categories the FFF match sheet itself uses. */
+/** Only meaningful for GOAL events — null for an ordinary goal. Foot/header used to be told
+ * apart too, but nothing depended on it any more (main.ts folds old rows into plain goals). */
 export enum GoalType {
-  FOOT = 'FOOT',
-  HEAD = 'HEAD',
   PENALTY = 'PENALTY',
   OWN_GOAL = 'OWN_GOAL',
 }

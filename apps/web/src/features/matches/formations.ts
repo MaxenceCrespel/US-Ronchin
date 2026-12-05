@@ -59,6 +59,49 @@ export const FORMATIONS: Record<string, { label: string; rows: FormationRow[] }>
 }
 export const DEFAULT_FORMATION = '4-4-2 à plat'
 
+/** How `total` outfield players spread over rows of the given sizes (largest remainders) —
+ * what the composition step's layoutForFormation uses when the squad is short. */
+export function splitByRatio(total: number, ratios: number[]): number[] {
+  const sum = ratios.reduce((a, b) => a + b, 0)
+  const raw = ratios.map((r) => (r / sum) * total)
+  const floors = raw.map(Math.floor)
+  const remainder = total - floors.reduce((a, b) => a + b, 0)
+  const order = raw
+    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+    .sort((a, b) => b.frac - a.frac)
+  for (let k = 0; k < remainder; k++) floors[order[k].i] += 1
+  return floors
+}
+
+/** Slot code of the n-th of `count` players spread over a row of `slots` — fewer players than
+ * slots when the squad is short, spread proportionally keeping both ends. MUST match codeInRow
+ * in apps/api/src/badges/formation-slots.ts, which rebuilds the same codes from saved x/y. */
+function codeInRow(slots: string[], index: number, count: number): string {
+  if (count === slots.length || count <= 1) return slots[count <= 1 ? Math.floor((slots.length - 1) / 2) : index]
+  return slots[Math.round((index * (slots.length - 1)) / (count - 1))]
+}
+
+/** Exact position code of every starter as the composition step lays them out (same rows and
+ * counts as layoutForFormation): 'GB' for the goalkeeper at index 0, then each row left to
+ * right. Keep in sync with apps/api/src/badges/formation-slots.ts (slotCodesFromLayout). */
+export function slotCodesForLayout(formationKey: string, starterIds: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (starterIds.length === 0) return out
+  const [gk, ...rest] = starterIds
+  out[gk] = 'GB'
+  const formation = FORMATIONS[formationKey] ?? FORMATIONS[DEFAULT_FORMATION]
+  const counts = splitByRatio(rest.length, formation.rows.map((r) => r.ratio))
+  let cursor = 0
+  formation.rows.forEach((row, i) => {
+    const ids = rest.slice(cursor, cursor + counts[i])
+    cursor += counts[i]
+    ids.forEach((id, j) => {
+      out[id] = codeInRow(row.slots, j, ids.length)
+    })
+  })
+  return out
+}
+
 /** Position code of each slot, in lineup order (index 0 = goalkeeper). */
 export function slotCodes(formationKey: string, ids: string[]): Record<string, string> {
   const out: Record<string, string> = {}

@@ -44,7 +44,7 @@ describe('match sheet import (real stack)', () => {
     expect(res.body.composition.find((c: { pdfName: string }) => c.pdfName === 'RINGALLE Vincent').matchedUserId).toBe(player.user.id);
     // only our goals/cards are kept
     expect(res.body.goals).toHaveLength(3);
-    expect(res.body.goals[0]).toMatchObject({ matchedUserId: player.user.id, goalType: 'FOOT' });
+    expect(res.body.goals[0]).toMatchObject({ matchedUserId: player.user.id, goalType: null });
     expect(res.body.cards).toHaveLength(1);
   });
 

@@ -1,6 +1,8 @@
 import { addDays, endOfWeek, format, startOfWeek } from 'date-fns'
+import { badgeCardKey } from '@/features/badges/api'
 import type {
   Attendance,
+  BadgeCard,
   BadgeStatus,
   Match,
   MonthlyChallenges,
@@ -201,16 +203,76 @@ export function buildTourDemoData(currentUser: User): DemoEntry[] {
     { id: 'demo-att-3', trainingSessionId: session.id, userId: mehdi.id, user: mehdi, status: 'MAYBE', actualStatus: null, guestCount: 0, guests: [], respondedAt: new Date().toISOString(), confirmed: true, confirmedGuestCount: 0 },
   ]
 
-  const badges: BadgeStatus[] = [
-    { key: 'first_goal', category: 'GOALS', rarity: 'COMMON', title: 'Premier but', description: 'Marquer ton premier but', emoji: '⚽', earned: true, earnedAt: iso(addDays(today, -60)), count: 1, progress: null },
-    { key: 'hat_trick', category: 'GOALS', rarity: 'RARE', title: 'Le Coup du Chapeau', description: 'Marquer 3 buts dans un seul match', emoji: '🎩', earned: true, earnedAt: iso(addDays(today, -30)), count: 1, progress: null },
-    { key: 'streak_10', category: 'ATTENDANCE', rarity: 'RARE', title: 'Machine de guerre', description: "10 entraînements d'affilée sans absence", emoji: '⚡', earned: true, earnedAt: iso(addDays(today, -5)), count: 1, progress: { current: 10, target: 10 } },
-    { key: 'motm_first', category: 'RECOGNITION', rarity: 'COMMON', title: 'Homme du match', description: 'Être élu homme du match', emoji: '👑', earned: true, earnedAt: iso(addDays(today, -9)), count: 1, progress: null },
-    { key: 'porte_bonheur', category: 'CONTEXT', rarity: 'COMMON', title: 'Le Porte-Bonheur', description: 'Être titulaire ou remplaçant lors de 3 victoires consécutives', emoji: '🍀', earned: false, earnedAt: null, count: 0, progress: { current: 1, target: 3 } },
-    { key: 'goat', category: 'GOALS', rarity: 'LEGENDARY', title: 'La Légende (G.O.A.T.)', description: '50 buts dans la saison — bon courage', emoji: '🐐', earned: false, earnedAt: null, count: 0, progress: { current: 6, target: 50 } },
-    { key: 'sang_froid', category: 'DISCIPLINE', rarity: 'EPIC', title: 'Sang-Froid', description: "20 matchs d'affilée sans le moindre carton", emoji: '🧊', earned: false, earnedAt: null, count: 0, progress: null },
-    { key: 'pere_noel', category: 'ASSISTS', rarity: 'EPIC', title: 'Le Père Noël', description: '5 passes décisives de suite sans marquer', emoji: '🎅', earned: false, earnedAt: null, count: 0, progress: null },
-  ]
+  const seasonStart = today.getMonth() >= 7 ? today.getFullYear() : today.getFullYear() - 1
+  const season = `${seasonStart}-${seasonStart + 1}`
+  type Tier = BadgeStatus['tiers'][number]
+  const tier = (threshold: number | null, rarity: Tier['rarity'], title: string, emoji: string, description: string, reachedDaysAgo?: number): Tier => ({
+    threshold, rarity, title, emoji, description, reachedAt: reachedDaysAgo === undefined ? null : iso(addDays(today, -reachedDaysAgo)),
+  })
+  const badge = (key: string, category: BadgeStatus['category'], scope: BadgeStatus['scope'], tiers: Tier[], progress: BadgeStatus['progress'] = null): BadgeStatus => {
+    const tierIndex = tiers.reduce((max, t, i) => (t.reachedAt ? i : max), -1)
+    const shown = tiers[Math.max(tierIndex, 0)]
+    return {
+      key, category, scope, tiers, tierIndex, progress,
+      rarity: shown.rarity, title: shown.title, emoji: shown.emoji, description: shown.description,
+      earned: tierIndex >= 0, earnedAt: tierIndex >= 0 ? tiers[tierIndex].reachedAt : null,
+    }
+  }
+  const badges: BadgeCard = {
+    season,
+    currentSeason: season,
+    seasons: [season],
+    level: { season, score: 12, careerScore: 9, seasonScore: 3, tier: 'SILVER', nextTier: 'GOLD', nextTierScore: 15 },
+    badges: [
+      badge('buteur', 'GOALS', 'SEASON', [
+        tier(1, 'COMMON', 'Premier but', '⚽', 'Marquer ton premier but de la saison', 60),
+        tier(10, 'RARE', 'Serial Buteur', '💥', '10 buts dans la saison'),
+        tier(20, 'EPIC', 'Canonnier', '🎯', '20 buts dans la saison'),
+        tier(50, 'LEGENDARY', 'La Légende (G.O.A.T.)', '🐐', '50 buts dans la saison — bon courage'),
+      ], { current: 6, target: 10 }),
+      badge('chapeau', 'GOALS', 'SEASON', [
+        tier(2, 'COMMON', 'Le Doublé', '🥅', 'Marquer 2 buts dans un même match', 45),
+        tier(3, 'RARE', 'Le Coup du Chapeau', '🎩', 'Marquer 3 buts dans un même match', 30),
+        tier(4, 'EPIC', "Poker d'As", '🃏', 'Marquer 4 buts dans un même match'),
+        tier(5, 'LEGENDARY', 'La Manita', '🖐️', 'Marquer 5 buts dans un même match'),
+      ], { current: 3, target: 4 }),
+      badge('veteran', 'EXPERIENCE', 'CAREER', [
+        tier(15, 'COMMON', 'Vétéran', '🎖️', '15 matchs joués', 30),
+        tier(30, 'RARE', 'Capitaine de route', '🚌', '30 matchs joués'),
+        tier(50, 'EPIC', 'Le Demi-Siècle', '🏟️', '50 matchs joués'),
+        tier(100, 'LEGENDARY', 'Le Centurion', '🗿', '100 matchs joués — on va te mettre une plaque'),
+      ], { current: 18, target: 30 }),
+      badge('pilier', 'ATTENDANCE', 'CAREER', [
+        tier(20, 'COMMON', 'Pilier du groupe', '🏛️', '20 présences aux entraînements', 40),
+        tier(50, 'RARE', 'Membre à vie', '🏅', '50 présences aux entraînements', 3),
+        tier(75, 'EPIC', 'Chasuble à vie', '🦺', '75 présences aux entraînements'),
+        tier(100, 'LEGENDARY', 'Le Stakhanoviste', '⚙️', '100 présences aux entraînements — la productivité incarnée'),
+      ], { current: 52, target: 75 }),
+      badge('increvable', 'ATTENDANCE', 'SEASON', [
+        tier(5, 'COMMON', 'Increvable', '🔥', "5 entraînements d'affilée sans absence", 20),
+        tier(10, 'RARE', 'Machine de guerre', '⚡', "10 entraînements d'affilée sans absence", 5),
+        tier(20, 'EPIC', 'Robocop', '🚀', "20 entraînements d'affilée sans absence"),
+        tier(30, 'LEGENDARY', 'Terminator', '🤖', "30 entraînements d'affilée sans absence — tu reviendras"),
+      ], { current: 10, target: 20 }),
+      badge('motm', 'RECOGNITION', 'SEASON', [
+        tier(1, 'COMMON', 'Homme du match', '👑', 'Être élu homme du match', 9),
+        tier(3, 'RARE', 'Légende du terrain', '🏆', '3 fois homme du match'),
+        tier(5, 'EPIC', 'Idole du vestiaire', '🌟', '5 fois homme du match'),
+        tier(10, 'LEGENDARY', 'Chouchou du vestiaire', '💅', '10 fois homme du match'),
+      ], { current: 1, target: 3 }),
+      badge('porte_bonheur', 'CONTEXT', 'SEASON', [
+        tier(3, 'COMMON', 'Le Porte-Bonheur', '🍀', "Gagner 3 de tes matchs d'affilée (titulaire ou remplaçant)"),
+        tier(5, 'RARE', 'Le Trèfle à Quatre Feuilles', '☘️', "Gagner 5 de tes matchs d'affilée"),
+        tier(8, 'EPIC', 'La Baraka', '🌈', "Gagner 8 de tes matchs d'affilée"),
+      ], { current: 1, target: 3 }),
+      badge('sangfroid', 'DISCIPLINE', 'SEASON', [
+        tier(10, 'RARE', 'Le Calme Olympien', '🧘', "10 matchs d'affilée sans le moindre carton"),
+        tier(20, 'EPIC', 'Sang-Froid', '🧊', "20 matchs d'affilée sans le moindre carton"),
+        tier(40, 'LEGENDARY', "L'Iceberg", '🏔️', "40 matchs d'affilée sans le moindre carton"),
+      ], { current: 4, target: 10 }),
+      badge('specialiste', 'GOALS', 'SEASON', [tier(null, 'RARE', 'Le Spécialiste', '🥶', '3 penaltys transformés dans la saison')], { current: 1, target: 3 }),
+    ],
+  }
 
   return [
     { key: ['training-sessions', todayKey, in3WeeksKey], data: [session] },
@@ -220,7 +282,7 @@ export function buildTourDemoData(currentUser: User): DemoEntry[] {
     { key: ['stats', 'team'], data: teamStats },
     { key: ['monthly-challenges'], data: monthlyChallenges },
     { key: ['players'], data: players },
-    { key: ['badges', currentUser.id], data: badges },
+    { key: [...badgeCardKey(currentUser.id)], data: badges },
     { key: ['attendances', session.id], data: attendances },
     { key: ['teams', session.id], data: [] },
   ]

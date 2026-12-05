@@ -34,9 +34,9 @@ describe('match wizard (coach, composition already saved → events step)', () =
     await user.click(byText(/^⚽But/))
     await user.click(byText(/First3 Last3/))
     await user.click(byText(/First4 Last4/)) // the assist
-    await user.click(byText(/Du pied/)) // goal type
+    await user.click(byText(/Oui, penalty/)) // goal type
     await waitFor(() => expect(fakeApi.called('POST', /\/matches\/.+\/events$/)).toHaveLength(1))
-    expect(fakeApi.called('POST', /events$/)[0].data).toMatchObject({ type: 'GOAL' })
+    expect(fakeApi.called('POST', /events$/)[0].data).toMatchObject({ type: 'GOAL', goalType: 'PENALTY' })
   })
 
   it('lets the coach credit the assist to someone without an account', async () => {
@@ -44,7 +44,7 @@ describe('match wizard (coach, composition already saved → events step)', () =
     await user.click(byText(/^⚽But/))
     await user.click(byText(/First3 Last3/))
     await user.click(byText(/Invité Guest\b.*non inscrit|Guest.*non inscrit/))
-    await user.click(byText(/Peu importe/))
+    await user.click(byText(/^Non$/))
     await waitFor(() => expect(fakeApi.called('POST', /events$/)).toHaveLength(1))
     expect(fakeApi.called('POST', /events$/)[0].data).toMatchObject({ type: 'GOAL', assistName: expect.stringContaining('Guest') })
     expect(fakeApi.called('POST', /events$/)[0].data).not.toHaveProperty('assistUserId')
@@ -55,7 +55,7 @@ describe('match wizard (coach, composition already saved → events step)', () =
     await user.click(byText(/^⚽But/))
     await user.click(byText(/First3 Last3/))
     await user.click(byText(/Sans passe/))
-    await user.click(byText(/Peu importe/))
+    await user.click(byText(/^Non$/))
     await waitFor(() => expect(fakeApi.called('POST', /events$/)).toHaveLength(1))
   })
 

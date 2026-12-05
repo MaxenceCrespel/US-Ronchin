@@ -1,27 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { BadgePackReveal } from '@/components/BadgePackReveal'
+import { BadgePackReveal, type BadgeReveal } from '@/components/BadgePackReveal'
 import { MonthlyTrophyReveal } from '@/features/awards/MonthlyTrophyReveal'
 import { MatchTrophyReveal } from '@/features/matches/MatchTrophyReveal'
 import { useVotePopupDismissedStore } from '@/lib/vote-popup-dismissed'
 import { renderApp } from './render-app'
 import { fakeApi } from './fake-api'
-import type { BadgeStatus } from '@/lib/types'
 
 const settle = (ms = 500) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
 
-const badge = (rarity: BadgeStatus['rarity'], over: Partial<BadgeStatus> = {}): BadgeStatus => ({
+const badge = (rarity: BadgeReveal['rarity'], over: Partial<BadgeReveal> = {}): BadgeReveal => ({
   key: `b-${rarity}`,
-  category: 'MATCH' as BadgeStatus['category'],
   rarity,
   title: `Badge ${rarity}`,
   description: 'Une belle performance',
   emoji: '🏅',
-  earned: true,
-  earnedAt: new Date().toISOString(),
-  count: 1,
-  progress: null,
   ...over,
 })
 
@@ -45,12 +39,23 @@ describe('badge pack reveal', () => {
     expect(await screen.findByText(/Badge débloqué/, undefined, { timeout: 4000 })).toBeInTheDocument()
   })
 
-  it('walks a queue of several badges and shows the repeat count', async () => {
+  it('walks a queue of several badges, an upgrade playing an evolution from the old medal', async () => {
     const user = userEvent.setup()
     const onDone = vi.fn()
-    render(<BadgePackReveal queue={[badge('COMMON', { count: 3 }), badge('RARE')]} onDone={onDone} />)
-    await user.click(screen.getByRole('button', { name: 'Révéler le badge' }))
-    await screen.findByText(/×3/, undefined, { timeout: 3000 })
+    const upgrade = badge('RARE', {
+      title: 'Chef de la garnison',
+      emoji: '🛡️',
+      tierIndex: 1,
+      tierCount: 4,
+      previous: { tierIndex: 0, title: 'Patron de la défense', emoji: '🦁', rarity: 'COMMON' },
+    })
+    render(<BadgePackReveal queue={[upgrade, badge('RARE')]} onDone={onDone} />)
+    expect(screen.getByText(/Touche pour faire évoluer/)).toBeInTheDocument()
+    expect(screen.getByText('🦁')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Faire évoluer le badge' }))
+    await screen.findByText(/Évolution !/, undefined, { timeout: 4000 })
+    expect(screen.getByText('Avant : 🦁 Patron de la défense')).toBeInTheDocument()
+    expect(screen.getByText('Palier 2 / 4')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Badge suivant' }))
     expect(onDone).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Révéler le badge' }))

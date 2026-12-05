@@ -11,9 +11,8 @@ import { detectOurSide, matchUser, teamNameMatches } from './player-matching';
 import type { ParsedMatchSheetResponse } from './dto/parsed-match-sheet-response.dto';
 import { GoalType } from '../matches/entities/match-event.entity';
 
+// "Du pied" / "De la tête" on the FFF sheet are ordinary goals (no goal type).
 const GOAL_TYPE_BY_FFF_LABEL: Record<string, GoalType> = {
-  'Du pied': GoalType.FOOT,
-  'De la tête': GoalType.HEAD,
   Pénalty: GoalType.PENALTY,
   'Contre son camp': GoalType.OWN_GOAL,
 };

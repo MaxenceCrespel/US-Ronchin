@@ -63,6 +63,12 @@ export class MatchComposition {
   @Column({ name: 'formation_y', type: 'real', nullable: true })
   formationY: number | null;
 
+  /** The exact position of the formation slot a starter was lined up in ("DG", "MDF", "BU"...,
+   * see the web's FORMATIONS) — only stored since the Polyvalent badge counts exact positions;
+   * older compositions get theirs rebuilt from formationX/Y (badges/formation-slots.ts). */
+  @Column({ name: 'slot_code', type: 'varchar', length: 4, nullable: true })
+  slotCode: string | null;
+
   /** Coach's free-text note on this entry — e.g. flagging that an unlicensed player took
    * the field under a licensed teammate's name on the official sheet, so stats stay
    * correctly attributed to whoever actually played. */

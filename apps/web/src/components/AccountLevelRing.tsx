@@ -72,8 +72,9 @@ export function useAllAccountLevels() {
   })
 }
 
-/** Wraps an avatar with a colored ring reflecting the player's overall account level
- * (Bronze → Silver → Gold → Platinum → Diamond → Ruby), derived from their badges.
+/** Wraps an avatar with a colored ring reflecting the player's account level for the season
+ * in progress (Bronze → Silver → Gold → Platinum → Diamond → Ruby): every badge held counts for
+ * the points of the tier it stands at, season badges starting from zero every August.
  * Pass `tier` directly (e.g. from useAllAccountLevels) to skip the per-player fetch. */
 export function AccountLevelRing({
   userId,
@@ -117,7 +118,12 @@ export function AccountLevelDialog({ level, children }: { level: AccountLevel; c
       </button>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Niveau du compte</DialogTitle>
+          <DialogTitle>
+            Niveau du compte
+            {level.season && (
+              <span className="text-muted-foreground font-normal"> · saison {level.season.replace(/-(\d{2})(\d{2})$/, '-$2')}</span>
+            )}
+          </DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between">
@@ -170,7 +176,8 @@ export function AccountLevelDialog({ level, children }: { level: AccountLevel; c
           <div className="flex flex-col gap-1.5 border-t pt-3">
             <p className="text-xs font-semibold">Valeur des badges</p>
             <p className="text-muted-foreground text-xs">
-              Chaque badge débloqué rapporte des points selon sa rareté :
+              Chaque badge rapporte les points de son palier actuel, selon sa rareté. Les badges de
+              saison repartent de zéro le 1er août : il faut les regagner.
             </p>
             {RARITY_ORDER.map((rarity) => (
               <div key={rarity} className="flex items-center justify-between text-xs">

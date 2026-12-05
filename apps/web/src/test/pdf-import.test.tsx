@@ -27,7 +27,7 @@ const SHEET = {
     { pdfName: 'REMPLAÇANT Un', licenseNumber: '3', jerseyNumber: 12, isStarter: false, matchedUserId: p2.id },
   ],
   goals: [
-    { minute: 12, playerPdfName: 'THIERRY Raphael', matchedUserId: p1.id, assistPdfName: 'REMPLAÇANT Un', assistMatchedUserId: p2.id, goalType: 'FOOT' },
+    { minute: 12, playerPdfName: 'THIERRY Raphael', matchedUserId: p1.id, assistPdfName: 'REMPLAÇANT Un', assistMatchedUserId: p2.id, goalType: null },
     { minute: 40, playerPdfName: 'INCONNU Total', matchedUserId: null, assistPdfName: null, assistMatchedUserId: null, goalType: null },
   ],
   cards: [{ minute: 55, playerPdfName: 'THIERRY Raphael', matchedUserId: p1.id, type: 'YELLOW_CARD', needsReview: true }],
