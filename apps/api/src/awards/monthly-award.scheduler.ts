@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, Repository } from 'typeorm';
+import { Between, In, Repository } from 'typeorm';
 import { AwardCategory } from './entities/award-category.entity';
 import { FIXED_MONTHLY_AWARD_CATEGORIES, MONTHLY_AWARD_KEYS } from './monthly-award.constant';
 import { monthBounds, monthLabel, monthLabelDisplay, previousMonthLabel } from './month.util';
@@ -107,12 +107,13 @@ export class MonthlyAwardScheduler {
     });
     if (active.length === 0) return;
 
-    const now = new Date();
-    for (const category of active) {
-      category.isActive = false;
-      category.closedAt = now;
-    }
-    await this.categoriesRepository.save(active);
+    // Only announces if this call is the one that actually closed them — see
+    // AwardsService.maybeCloseSeasonEarly, which can close the same rows at the same time.
+    const closed = await this.categoriesRepository.update(
+      { id: In(active.map((c) => c.id)), isActive: true },
+      { isActive: false, closedAt: new Date() },
+    );
+    if (!closed.affected) return;
     this.logger.log(`Votes du mois clôturés pour ${month}: ${active.map((c) => c.key).join(', ')}`);
     await this.notifyRoster({
       title: 'Joueur du mois dévoilé',

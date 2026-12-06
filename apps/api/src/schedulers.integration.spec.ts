@@ -10,6 +10,7 @@ import { UserRole } from './users/entities/user.entity';
 import { Match, MatchHomeAway, MatchStatus } from './matches/entities/match.entity';
 import { MatchComposition } from './matches/entities/match-composition.entity';
 import { MatchMotmVote } from './matches/entities/match-motm-vote.entity';
+import { MatchDefenseBossVote } from './matches/entities/match-defense-boss-vote.entity';
 import { TrainingSession } from './trainings/entities/training-session.entity';
 import { Training, TrainingType } from './trainings/entities/training.entity';
 import { Attendance, AttendanceStatus } from './attendances/entities/attendance.entity';
@@ -127,6 +128,63 @@ describe('schedulers (real stack)', () => {
       push.sendToUsers.mockClear();
       await s.handleVoteRevealedNotifications();
       expect(titles(push.sendToUsers)).not.toContain('Homme du match révélé');
+
+      // The defense boss comes out later, on its own: its own push, once, MOTM not repeated.
+      const bossVotes = t.repo(MatchDefenseBossVote);
+      for (const p of players.slice(0, 3)) await bossVotes.save(bossVotes.create({ matchId: m.id, voterId: p.user.id, votedForId: players[1].user.id }));
+      await s.handleVoteRevealedNotifications();
+      await s.handleVoteRevealedNotifications();
+      expect(titles(push.sendToUsers)).toEqual(['Patron de la défense révélé']);
+    });
+
+    /** Push calls about one match's vote reveal. */
+    const revealCalls = (matchId: string) =>
+      push.sendToUsers.mock.calls.filter((c) => (c[1] as { url: string }).url === `/matches/${matchId}`);
+
+    const fullyVotedMatch = async (opponent: string, over: Partial<Match> = {}) => {
+      const matches = t.repo(Match);
+      const m = await matches.save(matches.create({ date: ymd(-2), opponent, homeAway: MatchHomeAway.AWAY, status: MatchStatus.PLAYED, ...over }));
+      const comps = t.repo(MatchComposition);
+      for (const p of players.slice(0, 3)) await comps.save(comps.create({ matchId: m.id, userId: p.user.id, isStarter: true }));
+      const motm = t.repo(MatchMotmVote);
+      const boss = t.repo(MatchDefenseBossVote);
+      for (const p of players.slice(0, 3)) {
+        await motm.save(motm.create({ matchId: m.id, voterId: p.user.id, votedForId: players[2].user.id }));
+        await boss.save(boss.create({ matchId: m.id, voterId: p.user.id, votedForId: players[2].user.id }));
+      }
+      return m;
+    };
+
+    it('announces both votes in a single push, exactly once, even when runs overlap', async () => {
+      const m = await fullyVotedMatch('Both FC');
+      const s = t.get<PushNotificationsScheduler>(PushNotificationsScheduler);
+      // Several passes at the same moment (a slow tick overlapping the next, a restart mid-send):
+      // only one of them may announce.
+      await Promise.all([
+        s.handleVoteRevealedNotifications(),
+        s.handleVoteRevealedNotifications(),
+        s.handleVoteRevealedNotifications(),
+      ]);
+      const calls = revealCalls(m.id);
+      expect(calls).toHaveLength(1);
+      expect((calls[0][1] as { title: string }).title).toBe('Homme du match et patron de la défense révélés');
+      expect([...(calls[0][0] as string[])].sort()).toEqual(players.slice(0, 3).map((p) => p.user.id).sort());
+
+      const saved = await t.repo(Match).findOneByOrFail({ id: m.id });
+      expect(saved.motmRevealedNotifiedAt).not.toBeNull();
+      expect(saved.defenseBossRevealedNotifiedAt).not.toBeNull();
+
+      push.sendToUsers.mockClear();
+      await s.handleVoteRevealedNotifications();
+      expect(revealCalls(m.id)).toHaveLength(0);
+    });
+
+    it('never re-announces a match already announced before (nothing replayed on deploy)', async () => {
+      const already = new Date(Date.now() - 7 * 86_400_000);
+      const m = await fullyVotedMatch('Old FC', { motmRevealedNotifiedAt: already, defenseBossRevealedNotifiedAt: already });
+      const s = t.get<PushNotificationsScheduler>(PushNotificationsScheduler);
+      await s.handleVoteRevealedNotifications();
+      expect(revealCalls(m.id)).toHaveLength(0);
     });
 
     it("wishes a happy birthday to the whole club, once a day", async () => {
@@ -166,6 +224,17 @@ describe('schedulers (real stack)', () => {
       await s.handleSeasonVoteWindow();
       expect(await cats.count({ where: { season: '2026-2027', isActive: true } })).toBe(0);
       expect(titles(push.sendToUsers)).toContain('Trophées de la saison dévoilés');
+    });
+
+    it('announces the season results once even when two closes run at the same time', async () => {
+      const s = t.get<AwardsScheduler>(AwardsScheduler);
+      at('2028-06-02T09:00:00Z');
+      await s.handleSeasonVoteWindow();
+      push.sendToUsers.mockClear();
+      at('2028-06-16T09:00:00Z');
+      await Promise.all([s.handleSeasonVoteWindow(), s.handleSeasonVoteWindow()]);
+      expect(titles(push.sendToUsers)).toEqual(['Trophées de la saison dévoilés']);
+      expect(await t.repo(AwardCategory).count({ where: { season: '2027-2028', isActive: true } })).toBe(0);
     });
 
     it('the monthly award opens on the 1st when the club played, and closes on the 6th', async () => {
