@@ -147,4 +147,46 @@ describe('tiered badges (real stack)', () => {
     expect(await badge(veteran, 'motm')).toMatchObject({ tierIndex: 2, title: 'Idole du vestiaire' });
     expect(seasonOf(parisToday())).toBe((await card(veteran)).season);
   });
+
+  it('lists the holders best tier first, then earliest first, then by name, with every tier described', async () => {
+    const repo = t.repo(UserBadge);
+    const [late, early, climber, oldest, aubry, zola] = await Promise.all([
+      t.createUser({ firstName: 'Late', lastName: 'Epic' }),
+      t.createUser({ firstName: 'Early', lastName: 'Epic' }),
+      t.createUser({ firstName: 'Climber', lastName: 'Rare' }),
+      t.createUser({ firstName: 'Oldest', lastName: 'Common' }),
+      t.createUser({ firstName: 'Anna', lastName: 'Aubry' }),
+      t.createUser({ firstName: 'Zinedine', lastName: 'Zola' }),
+    ]);
+    const row = (u: TestUser, tier: number, earnedAt: string) =>
+      repo.create({ userId: u.user.id, badgeKey: 'pilier', season: '', tier, earnedAt: new Date(earnedAt) });
+    await repo.save([
+      row(zola, 0, '2023-05-01T10:00:00Z'),
+      row(late, 2, '2024-03-01T10:00:00Z'),
+      row(aubry, 0, '2023-05-01T10:00:00Z'),
+      row(climber, 0, '2020-01-01T10:00:00Z'),
+      // The date that counts is the one of the tier held, not of the first tier.
+      row(climber, 1, '2025-01-01T10:00:00Z'),
+      row(early, 2, '2024-01-01T10:00:00Z'),
+      row(oldest, 0, '2021-01-01T10:00:00Z'),
+    ]);
+
+    const res = await t.http().get('/api/badges/holders').set(auth(admin));
+    expect(res.status).toBe(200);
+    const pilier = res.body.find((g: { key: string }) => g.key === 'pilier');
+    expect(pilier.holders.map((h: { lastName: string; firstName: string }) => `${h.firstName} ${h.lastName}`)).toEqual([
+      'Early Epic',
+      'Late Epic',
+      'Climber Rare',
+      'Oldest Common',
+      'Anna Aubry',
+      'Zinedine Zola',
+    ]);
+    expect(pilier.tiers.map((tier: { description: string }) => tier.description)).toEqual([
+      '20 présences aux entraînements',
+      '50 présences aux entraînements',
+      '75 présences aux entraînements',
+      '100 présences aux entraînements — la productivité incarnée',
+    ]);
+  });
 });
