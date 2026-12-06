@@ -287,10 +287,15 @@ export class BadgesService implements OnApplicationBootstrap {
     private readonly pushNotificationsService: PushNotificationsService,
   ) {}
 
+  /** The boot-time legacy conversion — every read or write of badge rows waits for it, so a
+   * player opening the app during those few seconds neither sees an empty card nor gets
+   * notified for tiers the silent recompute is about to write anyway. */
+  private conversion: Promise<unknown> = Promise.resolve();
+
   /** Converts the pre-tier badges in the background the first time this version boots — not
-   * awaited, so the API starts answering right away. */
+   * awaited, so the API starts answering right away (badge requests wait on `conversion`). */
   onApplicationBootstrap() {
-    this.convertLegacyBadges().catch((err) =>
+    this.conversion = this.convertLegacyBadges().catch((err) =>
       this.logger.error('Legacy badge conversion failed', err instanceof Error ? err.stack : err),
     );
   }
@@ -319,10 +324,14 @@ export class BadgesService implements OnApplicationBootstrap {
       });
     }
 
-    await this.badgesRepository.createQueryBuilder().delete().execute();
-    if (carried.size > 0) {
-      await this.badgesRepository.createQueryBuilder().insert().values([...carried.values()]).orIgnore().execute();
-    }
+    // One transaction: once the DELETE commits no legacy key is left, so a crash between it and
+    // the INSERT would lose the manual grants for good (the next boot sees nothing to convert).
+    await this.badgesRepository.manager.transaction(async (manager) => {
+      await manager.createQueryBuilder().delete().from(UserBadge).execute();
+      if (carried.size > 0) {
+        await manager.createQueryBuilder().insert().into(UserBadge).values([...carried.values()]).orIgnore().execute();
+      }
+    });
     const { userCount } = await this.syncAll({ silent: true });
     this.logger.log(`Converted ${rows.length} legacy badge rows to tiered badges for ${userCount} players`);
     return true;
@@ -673,6 +682,7 @@ export class BadgesService implements OnApplicationBootstrap {
   }
 
   async getForUser(userId: string, season?: string): Promise<BadgeCard> {
+    await this.conversion;
     const ctx = await this.loadContext();
     const evaluation = await this.syncUser(ctx, userId);
     const rows = await this.badgesRepository.find({ where: { userId } });
@@ -701,6 +711,7 @@ export class BadgesService implements OnApplicationBootstrap {
    * roster/match sheet without one request per player. Reads the stored rows only (no
    * recompute), which is fine for a roster-wide glance. */
   async getAccountLevelsForAll(): Promise<Record<string, AccountLevel>> {
+    await this.conversion;
     const [users, rows] = await Promise.all([this.usersRepository.find(), this.badgesRepository.find()]);
     const season = seasonOf(parisToday());
     const rowsByUser = new Map<string, UserBadge[]>();
@@ -714,6 +725,7 @@ export class BadgesService implements OnApplicationBootstrap {
    * badges as they stand, season badges for the season in progress). Reads the stored rows,
    * not a live recompute. Every badge appears even with no holder. */
   async getHolders(): Promise<BadgeHolderGroup[]> {
+    await this.conversion;
     const rows = await this.badgesRepository.find({ relations: { user: true } });
     const currentSeason = seasonOf(parisToday());
     return BADGE_DEFINITIONS.map((def) => {
@@ -757,6 +769,7 @@ export class BadgesService implements OnApplicationBootstrap {
    * bypassing the history: a one-off exceptional award, or undoing a wrong deletion. Season
    * badges are granted for the season in progress. */
   async grantManually(userId: string, badgeKey: string, tier?: number): Promise<void> {
+    await this.conversion;
     const def = this.definitionOrThrow(badgeKey);
     const user = await this.usersRepository.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('Joueur introuvable');
@@ -781,6 +794,7 @@ export class BadgesService implements OnApplicationBootstrap {
   /** Admin override — removes a badge (every tier) from one player, same "undo a mistake" use
    * as grantManually. A badge the history still supports comes back at the next sync. */
   async revokeManually(userId: string, badgeKey: string): Promise<void> {
+    await this.conversion;
     const def = this.definitionOrThrow(badgeKey);
     const season = def.scope === 'CAREER' ? '' : seasonOf(parisToday());
     const result = await this.badgesRepository.delete({ userId, badgeKey, season });
@@ -790,6 +804,7 @@ export class BadgesService implements OnApplicationBootstrap {
   /** Wipes a badge from every current holder at once — for the "ça s'est déclenché à tort pour
    * tout le monde" case. Returns how many players lost it. */
   async revokeFromEveryone(badgeKey: string): Promise<{ removedCount: number }> {
+    await this.conversion;
     const def = this.definitionOrThrow(badgeKey);
     const season = def.scope === 'CAREER' ? '' : seasonOf(parisToday());
     const holders = await this.badgesRepository.find({ where: { badgeKey, season } });
@@ -800,6 +815,8 @@ export class BadgesService implements OnApplicationBootstrap {
   /** Recomputes every active player's badges right now (the nightly cron, or on demand after a
    * rule changed). One player's failure doesn't block the rest. */
   async syncAll({ silent = false } = {}): Promise<{ userCount: number }> {
+    // The conversion itself runs a silent syncAll — waiting on it there would never resolve.
+    if (!silent) await this.conversion;
     const ctx = await this.loadContext();
     const users = ctx.users.filter((u) => u.status === UserStatus.ACTIVE);
     for (const user of users) {

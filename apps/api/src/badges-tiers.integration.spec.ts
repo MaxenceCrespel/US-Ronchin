@@ -1,3 +1,4 @@
+import { InsertQueryBuilder } from 'typeorm';
 import { bearer, createTestApp, TestApp, TestUser } from './test-utils/test-app';
 import { UserRole } from './users/entities/user.entity';
 import { UserBadge } from './badges/entities/user-badge.entity';
@@ -111,6 +112,18 @@ describe('tiered badges (real stack)', () => {
     ]);
     sendToUser.mockClear();
     const service = t.get<BadgesService>(BadgesService);
+
+    // A crash while carrying the manual grants over rolls the purge back: nothing is lost and
+    // the next boot converts again.
+    const failInsert = jest.spyOn(InsertQueryBuilder.prototype, 'execute').mockRejectedValueOnce(new Error('boom'));
+    await expect(service.convertLegacyBadges()).rejects.toThrow('boom');
+    failInsert.mockRestore();
+    expect((await repo.find({ where: { userId: legacy.user.id } })).map((r) => r.badgeKey).sort()).toEqual([
+      'equilibriste',
+      'first_goal',
+      'hat_trick',
+    ]);
+
     expect(await service.convertLegacyBadges()).toBe(true);
     expect(sendToUser).not.toHaveBeenCalled();
 
