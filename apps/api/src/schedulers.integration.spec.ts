@@ -16,6 +16,8 @@ import { Training, TrainingType } from './trainings/entities/training.entity';
 import { Attendance, AttendanceStatus } from './attendances/entities/attendance.entity';
 import { TrainingTeamAssignment } from './team-balancing/entities/training-team-assignment.entity';
 import { AwardCategory } from './awards/entities/award-category.entity';
+import { AwardVote } from './awards/entities/award-vote.entity';
+import { AwardsService } from './awards/awards.service';
 import { User } from './users/entities/user.entity';
 import { parisDateOnly } from './common/utils/paris-time';
 
@@ -55,6 +57,23 @@ describe('schedulers (real stack)', () => {
     push.sendToCoaches.mockClear();
   });
   afterEach(() => jest.useRealTimers());
+
+  /** Holds the first `n` reads of award categories until all of them have read: two closes
+   * then both see the categories still open before either writes — the race the conditional
+   * close has to survive (left to chance, the second one usually reads after the first wrote). */
+  function raceCategoryReads(n = 2) {
+    const repo = t.repo(AwardCategory);
+    const realFind = repo.find.bind(repo);
+    let reads = 0;
+    let release!: () => void;
+    const allRead = new Promise<void>((resolve) => (release = resolve));
+    return jest.spyOn(repo, 'find').mockImplementation(async (...args: Parameters<typeof repo.find>) => {
+      const rows = await realFind(...args);
+      if (++reads === n) release();
+      if (reads <= n) await allRead;
+      return rows;
+    });
+  }
 
   const titles = (spy: jest.SpyInstance) => spy.mock.calls.map((c) => (c[c.length - 1] as { title: string }).title);
 
@@ -262,6 +281,56 @@ describe('schedulers (real stack)', () => {
       // other days do nothing
       at('2026-11-15T09:00:00Z');
       await s.handleMonthlyAwardWindow();
+    });
+
+    it('announces the player of the month once even when two closes run at the same time', async () => {
+      const s = t.get<MonthlyAwardScheduler>(MonthlyAwardScheduler);
+      const matches = t.repo(Match);
+      await matches.save(matches.create({ date: '2027-01-14', opponent: 'Jan FC', homeAway: MatchHomeAway.HOME, status: MatchStatus.PLAYED }));
+      at('2027-02-01T09:00:00Z');
+      await s.handleMonthlyAwardWindow();
+      expect(await t.repo(AwardCategory).count({ where: { season: '2027-01', isActive: true } })).toBeGreaterThan(0);
+
+      push.sendToUsers.mockClear();
+      at('2027-02-06T09:00:00Z');
+      const race = raceCategoryReads();
+      await Promise.all([s.handleMonthlyAwardWindow(), s.handleMonthlyAwardWindow()]);
+      race.mockRestore();
+      expect(titles(push.sendToUsers)).toEqual(['Joueur du mois dévoilé']);
+      expect(await t.repo(AwardCategory).count({ where: { season: '2027-01', isActive: true } })).toBe(0);
+
+      push.sendToUsers.mockClear();
+      await s.handleMonthlyAwardWindow(); // already closed: nothing more
+      expect(push.sendToUsers).not.toHaveBeenCalled();
+    });
+
+    it('closes the season early once everyone voted, announcing it once even when the last two votes land together', async () => {
+      const awards = t.get<AwardsService>(AwardsService);
+      const cats = t.repo(AwardCategory);
+      const season = '2029-2030';
+      const cat = await cats.save(cats.create({ key: 'early-close', title: 'MVP', season, isActive: true }));
+      const users = await t.repo(User).find();
+      const votes = t.repo(AwardVote);
+      await votes.save(
+        users.map((u) =>
+          votes.create({ categoryId: cat.id, voterId: u.id, votedForId: (u.id === coach.user.id ? players[0] : coach).user.id }),
+        ),
+      );
+      // maybeCloseSeasonEarly runs after every vote — called directly here to make two of them
+      // race, as when the last two players vote at the same moment.
+      const closeEarly = () =>
+        (awards as unknown as { maybeCloseSeasonEarly(season: string): Promise<void> }).maybeCloseSeasonEarly(season);
+
+      push.sendToUsers.mockClear();
+      const race = raceCategoryReads();
+      await Promise.all([closeEarly(), closeEarly()]);
+      race.mockRestore();
+      expect(titles(push.sendToUsers)).toEqual(['Trophées de la saison dévoilés']);
+      expect(await cats.count({ where: { season, isActive: true } })).toBe(0);
+
+      push.sendToUsers.mockClear();
+      await closeEarly(); // categories already inactive: no announcement
+      expect(push.sendToUsers).not.toHaveBeenCalled();
     });
   });
 
