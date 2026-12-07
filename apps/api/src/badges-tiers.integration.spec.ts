@@ -2,6 +2,9 @@ import { InsertQueryBuilder } from 'typeorm';
 import { bearer, createTestApp, TestApp, TestUser } from './test-utils/test-app';
 import { UserRole } from './users/entities/user.entity';
 import { UserBadge } from './badges/entities/user-badge.entity';
+import { Match } from './matches/entities/match.entity';
+import { MatchComposition } from './matches/entities/match-composition.entity';
+import { MatchMotmVote } from './matches/entities/match-motm-vote.entity';
 import { BadgesService } from './badges/badges.service';
 import { PushNotificationsService } from './push-notifications/push-notifications.service';
 import { seasonOf } from './badges/badge-evaluator';
@@ -188,5 +191,41 @@ describe('tiered badges (real stack)', () => {
       '75 présences aux entraînements',
       '100 présences aux entraînements — la productivité incarnée',
     ]);
+  });
+
+  it('announces a newly won MOTM badge once, however many syncs of that player overlap', async () => {
+    const winner = await t.createUser({});
+    const voter = await t.createUser({});
+    const matches = t.repo(Match);
+    const m = await matches.save(
+      matches.create({ date: dayOffset(-1), opponent: 'Reveal FC', homeAway: 'HOME' as Match['homeAway'], status: 'PLAYED' as Match['status'], scoreHome: 1, scoreAway: 0 }),
+    );
+    const comps = t.repo(MatchComposition);
+    for (const u of [winner, voter]) await comps.save(comps.create({ matchId: m.id, userId: u.user.id, isStarter: true }));
+    const votes = t.repo(MatchMotmVote);
+    await votes.save(votes.create({ matchId: m.id, voterId: voter.user.id, votedForId: winner.user.id }));
+    await votes.save(votes.create({ matchId: m.id, voterId: winner.user.id, votedForId: winner.user.id }));
+    sendToUser.mockClear();
+
+    // Right after the reveal: the winner's badge card loading on a couple of screens at once
+    // while the admin happens to look at it too — each request runs its own sync.
+    const responses = await Promise.all([
+      t.http().get('/api/badges/me').set(auth(winner)),
+      t.http().get('/api/badges/me').set(auth(winner)),
+      t.http().get('/api/badges/me').set(auth(winner)),
+      t.http().get(`/api/badges/users/${winner.user.id}`).set(auth(admin)),
+    ]);
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    // A sync that read the badge rows before another one wrote them (the interleaving the
+    // requests above may or may not hit): it still must not announce what it didn't insert.
+    const repo = t.repo(UserBadge);
+    jest.spyOn(repo, 'find').mockResolvedValueOnce([]);
+    await card(winner);
+
+    const motmPushes = sendToUser.mock.calls.filter(
+      ([userId, payload]) => userId === winner.user.id && (payload as { body: string }).body === 'Homme du match',
+    );
+    expect(motmPushes).toEqual([[winner.user.id, expect.objectContaining({ title: 'Badge débloqué !' })]]);
+    expect(await repo.count({ where: { userId: winner.user.id, badgeKey: 'motm' } })).toBe(1);
   });
 });

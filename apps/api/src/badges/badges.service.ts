@@ -549,8 +549,14 @@ export class BadgesService implements OnApplicationBootstrap {
     const toDelete = rows.filter((r) => !r.manual && !awardIds.has(rowId(r.badgeKey, r.season, r.tier)));
 
     if (toDelete.length > 0) await this.badgesRepository.delete(toDelete.map((r) => r.id));
+    // Only the tiers THIS call actually wrote get announced: two syncs of the same player
+    // running side by side (the new MOTM opening their badge card on two screens right after
+    // the reveal, the admin looking at it, the nightly sync) all compute the same
+    // toCreate from the same rows, but ON CONFLICT DO NOTHING lets exactly one of them insert
+    // each row — announcing toCreate itself sent the same "Badge débloqué !" once per sync.
+    let inserted: typeof toCreate = [];
     if (toCreate.length > 0) {
-      await this.badgesRepository
+      const result = await this.badgesRepository
         .createQueryBuilder()
         .insert()
         .values(
@@ -564,11 +570,19 @@ export class BadgesService implements OnApplicationBootstrap {
           })),
         )
         .orIgnore()
+        .returning('badge_key, season, tier')
+        .updateEntity(false)
         .execute();
+      const insertedIds = new Set(
+        (result.raw as { badge_key: string; season: string; tier: number }[]).map((r) =>
+          rowId(r.badge_key, r.season, r.tier),
+        ),
+      );
+      inserted = toCreate.filter((a) => insertedIds.has(rowId(a.key, a.season, a.tier)));
     }
 
-    if (!silent && toCreate.length > 0) {
-      await this.announce(userId, rows.filter((r) => !toDelete.includes(r)), toCreate, ctx.today);
+    if (!silent && inserted.length > 0) {
+      await this.announce(userId, rows.filter((r) => !toDelete.includes(r)), inserted, ctx.today);
     }
     return evaluation;
   }

@@ -241,12 +241,14 @@ export class AwardsService {
     });
     if (!everyoneVotedEverywhere) return;
 
-    const now = new Date();
-    for (const category of activeCategories) {
-      category.isActive = false;
-      category.closedAt = now;
-    }
-    await this.categoriesRepository.save(activeCategories);
+    // Conditional close (… AND is_active = true): when the last two votes land at the same
+    // time, or the cron backstop runs alongside, every caller sees "everyone voted" and used to
+    // close-and-announce on its own — only the one whose UPDATE actually closed rows announces.
+    const closed = await this.categoriesRepository.update(
+      { id: In(activeCategories.map((c) => c.id)), isActive: true },
+      { isActive: false, closedAt: new Date() },
+    );
+    if (!closed.affected) return;
 
     const recipientIds = roster.map((p) => p.id);
     if (isSeasonLabel(season)) {

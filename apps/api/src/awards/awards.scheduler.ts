@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AwardCategory } from './entities/award-category.entity';
 import { FIXED_AWARD_CATEGORIES } from './fixed-categories';
 import { getCurrentSeasonLabel } from '../stats/season.util';
@@ -81,12 +81,13 @@ export class AwardsScheduler {
     const active = await this.categoriesRepository.find({ where: { season, isActive: true } });
     if (active.length === 0) return;
 
-    const now = new Date();
-    for (const category of active) {
-      category.isActive = false;
-      category.closedAt = now;
-    }
-    await this.categoriesRepository.save(active);
+    // Only announces if this call is the one that actually closed them — see
+    // AwardsService.maybeCloseSeasonEarly, which can close the same rows at the same time.
+    const closed = await this.categoriesRepository.update(
+      { id: In(active.map((c) => c.id)), isActive: true },
+      { isActive: false, closedAt: new Date() },
+    );
+    if (!closed.affected) return;
     this.logger.log(`Votes des trophées de fin de saison clôturés pour ${season}`);
     await this.notifyRoster({
       title: 'Trophées de la saison dévoilés',

@@ -230,8 +230,16 @@ export class PushNotificationsScheduler {
 
   /** MOTM/patron de la défense reveal is computed live from votes (see motm-utils.ts), not
    * stored — this polls for the transition to revealed and fires a one-shot "come see the
-   * result" push per match per vote, tracked on Match itself since it's a single broadcast
-   * to the whole composition rather than a per-player thing. */
+   * result" push per match, tracked on Match itself since it's a single broadcast to the
+   * whole composition rather than a per-player thing.
+   *
+   * Exactly once per vote, whatever overlaps: the markers are claimed under a row lock
+   * BEFORE anything is sent (see claimRevealNotifications), so only the caller that actually
+   * set one sends — an overlapping run (a tick still stuck on a slow push service when the
+   * next one starts, a restart mid-send) finds it already claimed and stays quiet. The flip
+   * side: a send that fails after the claim isn't retried (at most once, never twice).
+   * And when both votes come out in the same pass — the usual case, everyone votes for both
+   * at once — players get one combined push instead of two near-identical ones. */
   @Cron('0 */15 * * * *', { timeZone: 'Europe/Paris' })
   async handleVoteRevealedNotifications() {
     const candidates = await this.matchesRepository.find({
@@ -245,46 +253,85 @@ export class PushNotificationsScheduler {
       try {
         const composition = await this.compositionsRepository.find({ where: { matchId: match.id } });
         const totalPlayers = composition.filter((c) => c.userId).length;
-        const recipientIds = composition
-          .map((c) => c.userId)
-          .filter((id): id is string => !!id);
-        let dirty = false;
+        const recipientIds = [
+          ...new Set(composition.map((c) => c.userId).filter((id): id is string => !!id)),
+        ];
 
-        if (!match.motmRevealedNotifiedAt) {
-          const votes = await this.motmVotesRepository.find({ where: { matchId: match.id } });
-          if (isMotmRevealed(votes, totalPlayers)) {
-            await this.pushNotificationsService.sendToUsers(recipientIds, {
-              title: 'Homme du match révélé',
-              category: NotificationCategory.MATCH_RESULTS,
-              body: `Le résultat du vote homme du match contre ${match.opponent} est disponible.`,
-              url: `/matches/${match.id}`,
-            });
-            match.motmRevealedNotifiedAt = new Date();
-            dirty = true;
-          }
+        const motmDue =
+          !match.motmRevealedNotifiedAt &&
+          isMotmRevealed(await this.motmVotesRepository.find({ where: { matchId: match.id } }), totalPlayers);
+        const defenseBossDue =
+          !match.defenseBossRevealedNotifiedAt &&
+          isMotmRevealed(
+            await this.defenseBossVotesRepository.find({ where: { matchId: match.id } }),
+            totalPlayers,
+          );
+        if (!motmDue && !defenseBossDue) continue;
+
+        const { motm, defenseBoss } = await this.claimRevealNotifications(match.id, motmDue, defenseBossDue);
+
+        if (motm && defenseBoss) {
+          await this.pushNotificationsService.sendToUsers(recipientIds, {
+            title: 'Homme du match et patron de la défense révélés',
+            category: NotificationCategory.MATCH_RESULTS,
+            body: `Les résultats des votes homme du match et patron de la défense contre ${match.opponent} sont disponibles.`,
+            url: `/matches/${match.id}`,
+          });
+        } else if (motm) {
+          await this.pushNotificationsService.sendToUsers(recipientIds, {
+            title: 'Homme du match révélé',
+            category: NotificationCategory.MATCH_RESULTS,
+            body: `Le résultat du vote homme du match contre ${match.opponent} est disponible.`,
+            url: `/matches/${match.id}`,
+          });
+        } else if (defenseBoss) {
+          await this.pushNotificationsService.sendToUsers(recipientIds, {
+            title: 'Patron de la défense révélé',
+            category: NotificationCategory.MATCH_RESULTS,
+            body: `Le résultat du vote patron de la défense contre ${match.opponent} est disponible.`,
+            url: `/matches/${match.id}`,
+          });
         }
-
-        if (!match.defenseBossRevealedNotifiedAt) {
-          const votes = await this.defenseBossVotesRepository.find({ where: { matchId: match.id } });
-          if (isMotmRevealed(votes, totalPlayers)) {
-            await this.pushNotificationsService.sendToUsers(recipientIds, {
-              title: 'Patron de la défense révélé',
-              category: NotificationCategory.MATCH_RESULTS,
-              body: `Le résultat du vote patron de la défense contre ${match.opponent} est disponible.`,
-              url: `/matches/${match.id}`,
-            });
-            match.defenseBossRevealedNotifiedAt = new Date();
-            dirty = true;
-          }
-        }
-
-        if (dirty) await this.matchesRepository.save(match);
       } catch (error) {
         this.logger.warn(
           `Échec de la notification de révélation de vote pour le match ${match.id}: ${error instanceof Error ? error.message : error}`,
         );
       }
     }
+  }
+
+  /** Sets whichever of the two markers are due and still empty, and reports which ones THIS
+   * call set — only those get announced. Both are claimed together under one row lock: a
+   * plain read-then-save let two overlapping runs both see a marker still empty and both
+   * send, and claiming them one by one could split a combined reveal across two runs (one
+   * winning MOTM, the other the defense boss) and send two pushes after all. Also a targeted
+   * write of just these columns, unlike the old save(match) of the whole row loaded at the
+   * start of the pass, which could write stale values back over a coach's concurrent edit. */
+  private claimRevealNotifications(
+    matchId: string,
+    motmDue: boolean,
+    defenseBossDue: boolean,
+  ): Promise<{ motm: boolean; defenseBoss: boolean }> {
+    return this.matchesRepository.manager.transaction(async (manager) => {
+      const current = await manager.findOne(Match, {
+        where: { id: matchId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const motm = motmDue && !!current && !current.motmRevealedNotifiedAt;
+      const defenseBoss = defenseBossDue && !!current && !current.defenseBossRevealedNotifiedAt;
+      if (motm || defenseBoss) {
+        const now = new Date();
+        await manager.update(
+          Match,
+          { id: matchId },
+          {
+            ...(motm && { motmRevealedNotifiedAt: now }),
+            ...(defenseBoss && { defenseBossRevealedNotifiedAt: now }),
+          },
+        );
+      }
+      return { motm, defenseBoss };
+    });
   }
 
   /** Once a day, notifies every other active member when it's someone's birthday, so the
