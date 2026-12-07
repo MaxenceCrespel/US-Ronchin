@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2, UserPlus, X } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -171,6 +171,27 @@ export function BadgeHoldersPanel() {
             <DialogTitle>{activeFirstTier?.title}</DialogTitle>
           </DialogHeader>
           <div className="-mx-2 flex min-h-0 flex-col gap-1 overflow-y-auto px-2">
+            {/* What the badge rewards — every tier, so the admin can tell what each holder's tier means. */}
+            {activeBadge && (
+              <DialogDescription asChild>
+                <div className="bg-muted/50 mb-2 rounded-md px-3 py-2 text-xs">
+                  {activeBadge.tiers.length > 1 ? (
+                    <ul className="flex flex-col gap-1.5">
+                      {activeBadge.tiers.map((tier, i) => (
+                        <li key={i} className="leading-snug break-words">
+                          <span className={cn('font-semibold', RARITY_TEXT[tier.rarity])}>
+                            {tier.emoji} {tier.title}
+                          </span>{' '}
+                          — {tier.description}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-center leading-snug break-words">{activeBadge.tiers[0].description}</p>
+                  )}
+                </div>
+              </DialogDescription>
+            )}
             {activeBadge?.holders.length ? (
               activeBadge.holders.map((holder) => {
                 const tier = activeBadge.tiers[holder.tier] ?? activeBadge.tiers[0]

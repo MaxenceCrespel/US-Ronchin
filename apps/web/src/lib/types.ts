@@ -381,7 +381,9 @@ export interface BadgeHolderGroup {
   key: string
   category: BadgeCategory
   scope: BadgeScope
-  tiers: { threshold: number | null; rarity: BadgeRarity; title: string; emoji: string }[]
+  /** Each tier with what it takes to reach it, so the admin knows what the badge rewards. */
+  tiers: { threshold: number | null; rarity: BadgeRarity; title: string; emoji: string; description: string }[]
+  /** Already sorted by the API: highest tier first, then who got there first, then by name. */
   holders: BadgeHolder[]
 }
 

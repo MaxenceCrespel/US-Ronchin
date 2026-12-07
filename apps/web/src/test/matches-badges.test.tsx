@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderApp } from './render-app'
 import { fakeApi, fixtures, meta } from './fake-api'
 import { saveSeenBadges, seenBadgeKey } from '@/lib/badge-seen'
-import type { BadgeCard, BadgeStatus } from '@/lib/types'
+import type { BadgeCard, BadgeHolderGroup, BadgeRarity, BadgeStatus } from '@/lib/types'
 
 const settle = (ms = 500) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
 
@@ -67,6 +67,76 @@ describe('badge holders panel (admin)', () => {
       await user.click(confirm)
       await waitFor(() => expect(fakeApi.called('DELETE', /badges\/holders\/.+\/.+/).length).toBeGreaterThan(0))
     }
+  })
+
+  it('describes every tier of a badge and keeps the holders in the order the API sorted them', async () => {
+    const tier = (rarity: BadgeRarity, title: string, emoji: string, description: string, threshold: number) => ({
+      threshold,
+      rarity,
+      title,
+      emoji,
+      description,
+    })
+    const holder = (firstName: string, tierIndex: number, earnedAt: string) => ({
+      userId: `u-${firstName}`,
+      firstName,
+      lastName: 'Test',
+      tier: tierIndex,
+      earnedAt,
+      manual: false,
+    })
+    const groups: BadgeHolderGroup[] = [
+      {
+        key: 'pilier',
+        category: 'ATTENDANCE',
+        scope: 'CAREER',
+        tiers: [
+          tier('COMMON', 'Pilier du groupe', '🏛️', '20 présences aux entraînements', 20),
+          tier('RARE', 'Membre à vie', '🏅', '50 présences aux entraînements', 50),
+          tier('EPIC', 'Chasuble à vie', '🦺', '75 présences aux entraînements', 75),
+        ],
+        // Best tier first, then earliest first — deliberately not alphabetical.
+        holders: [
+          holder('Zoé', 2, '2024-01-01T10:00:00Z'),
+          holder('Marc', 2, '2024-03-01T10:00:00Z'),
+          holder('Alice', 0, '2021-01-01T10:00:00Z'),
+        ],
+      },
+      {
+        key: 'specialiste',
+        category: 'GOALS',
+        scope: 'SEASON',
+        tiers: [tier('RARE', 'Le Spécialiste', '🥶', '3 penaltys transformés dans la saison', 3)],
+        holders: [],
+      },
+    ]
+    const user = userEvent.setup()
+    renderApp('/admin', 'admin')
+    fakeApi.on('GET', /badges\/holders$/, groups)
+    await settle()
+    await user.click(screen.getByRole('tab', { name: 'Badges' }))
+    await user.click(await screen.findByRole('button', { name: /Pilier du groupe/ }))
+    const dialog = await screen.findByRole('dialog')
+    const tiers = within(dialog).getAllByRole('listitem').map((li) => li.textContent)
+    expect(tiers).toEqual([
+      '🏛️ Pilier du groupe — 20 présences aux entraînements',
+      '🏅 Membre à vie — 50 présences aux entraînements',
+      '🦺 Chasuble à vie — 75 présences aux entraînements',
+    ])
+    expect(dialog).toHaveAccessibleDescription(/20 présences aux entraînements/)
+    const names = within(dialog)
+      .getAllByRole('button', { name: /Retirer ce badge à/ })
+      .map((b) => b.getAttribute('aria-label'))
+    expect(names).toEqual([
+      'Retirer ce badge à Zoé Test',
+      'Retirer ce badge à Marc Test',
+      'Retirer ce badge à Alice Test',
+    ])
+
+    // A one-off badge simply shows its description.
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: /Le Spécialiste/ }))
+    expect(await screen.findByRole('dialog')).toHaveAccessibleDescription('3 penaltys transformés dans la saison')
   })
 
   it('grants a badge to a player', async () => {

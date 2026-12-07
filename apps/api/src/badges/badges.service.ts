@@ -141,7 +141,9 @@ export interface BadgeHolderGroup {
   key: string;
   category: BadgeCategory;
   scope: BadgeScope;
-  tiers: { threshold: number | null; rarity: BadgeRarity; title: string; emoji: string }[];
+  /** Each tier with what it takes to reach it, so the admin knows what the badge rewards. */
+  tiers: { threshold: number | null; rarity: BadgeRarity; title: string; emoji: string; description: string }[];
+  /** Highest tier first, then who got there first, then by name. */
   holders: BadgeHolder[];
 }
 
@@ -751,9 +753,18 @@ export class BadgesService implements OnApplicationBootstrap {
         key: def.key,
         category: def.category,
         scope: def.scope,
-        tiers: def.tiers.map(({ threshold, rarity, title, emoji }) => ({ threshold, rarity, title, emoji })),
-        holders: [...byUser.values()].sort((a, b) =>
-          `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`),
+        tiers: def.tiers.map(({ threshold, rarity, title, emoji, description }) => ({
+          threshold,
+          rarity,
+          title,
+          emoji,
+          description,
+        })),
+        holders: [...byUser.values()].sort(
+          (a, b) =>
+            b.tier - a.tier ||
+            a.earnedAt.getTime() - b.earnedAt.getTime() ||
+            `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, 'fr'),
         ),
       };
     });

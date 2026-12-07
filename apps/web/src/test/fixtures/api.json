@@ -33213,25 +33213,29 @@
        "threshold": 1,
        "rarity": "COMMON",
        "title": "Premier but",
-       "emoji": "⚽"
+       "emoji": "⚽",
+       "description": "Marquer ton premier but de la saison"
       },
       {
        "threshold": 10,
        "rarity": "RARE",
        "title": "Serial Buteur",
-       "emoji": "💥"
+       "emoji": "💥",
+       "description": "10 buts dans la saison"
       },
       {
        "threshold": 20,
        "rarity": "EPIC",
        "title": "Canonnier",
-       "emoji": "🎯"
+       "emoji": "🎯",
+       "description": "20 buts dans la saison"
       },
       {
        "threshold": 50,
        "rarity": "LEGENDARY",
        "title": "La Légende (G.O.A.T.)",
-       "emoji": "🐐"
+       "emoji": "🐐",
+       "description": "50 buts dans la saison — bon courage"
       }
      ],
      "holders": [
@@ -33254,25 +33258,29 @@
        "threshold": 2,
        "rarity": "COMMON",
        "title": "Le Doublé",
-       "emoji": "🥅"
+       "emoji": "🥅",
+       "description": "Marquer 2 buts dans un même match"
       },
       {
        "threshold": 3,
        "rarity": "RARE",
        "title": "Le Coup du Chapeau",
-       "emoji": "🎩"
+       "emoji": "🎩",
+       "description": "Marquer 3 buts dans un même match"
       },
       {
        "threshold": 4,
        "rarity": "EPIC",
        "title": "Poker d'As",
-       "emoji": "🃏"
+       "emoji": "🃏",
+       "description": "Marquer 4 buts dans un même match"
       },
       {
        "threshold": 5,
        "rarity": "LEGENDARY",
        "title": "La Manita",
-       "emoji": "🖐️"
+       "emoji": "🖐️",
+       "description": "Marquer 5 buts dans un même match"
       }
      ],
      "holders": [
@@ -33295,7 +33303,8 @@
        "threshold": null,
        "rarity": "RARE",
        "title": "Le Spécialiste",
-       "emoji": "🥶"
+       "emoji": "🥶",
+       "description": "3 penaltys transformés dans la saison"
       }
      ],
      "holders": []
@@ -33309,7 +33318,8 @@
        "threshold": null,
        "rarity": "EPIC",
        "title": "Le Cadeau d'Anniversaire",
-       "emoji": "🎂"
+       "emoji": "🎂",
+       "description": "Marquer un but dans la semaine de ton anniversaire"
       }
      ],
      "holders": []
@@ -33323,25 +33333,29 @@
        "threshold": 1,
        "rarity": "COMMON",
        "title": "Premier caviar",
-       "emoji": "🅰️"
+       "emoji": "🅰️",
+       "description": "Délivrer ta première passe décisive de la saison"
       },
       {
        "threshold": 5,
        "rarity": "RARE",
        "title": "Meneur de jeu",
-       "emoji": "🧠"
+       "emoji": "🧠",
+       "description": "5 passes décisives dans la saison"
       },
       {
        "threshold": 10,
        "rarity": "EPIC",
        "title": "Passeur d'élite",
-       "emoji": "🎁"
+       "emoji": "🎁",
+       "description": "10 passes décisives dans la saison"
       },
       {
        "threshold": 15,
        "rarity": "LEGENDARY",
        "title": "Le Facteur",
-       "emoji": "📬"
+       "emoji": "📬",
+       "description": "15 passes décisives dans la saison — toujours la bonne adresse"
       }
      ],
      "holders": []
@@ -33355,19 +33369,22 @@
        "threshold": 2,
        "rarity": "RARE",
        "title": "Le Traiteur",
-       "emoji": "🍽️"
+       "emoji": "🍽️",
+       "description": "2 passes décisives dans un même match"
       },
       {
        "threshold": 3,
        "rarity": "EPIC",
        "title": "Le Chef Étoilé",
-       "emoji": "👨‍🍳"
+       "emoji": "👨‍🍳",
+       "description": "3 passes décisives dans un même match"
       },
       {
        "threshold": 4,
        "rarity": "LEGENDARY",
        "title": "Le Trois Étoiles",
-       "emoji": "⭐"
+       "emoji": "⭐",
+       "description": "4 passes décisives dans un même match"
       }
      ],
      "holders": []
@@ -33381,19 +33398,22 @@
        "threshold": 2,
        "rarity": "RARE",
        "title": "Le Bon Samaritain",
-       "emoji": "😇"
+       "emoji": "😇",
+       "description": "2 matchs d'affilée avec une passe décisive, sans marquer toi-même"
       },
       {
        "threshold": 3,
        "rarity": "EPIC",
        "title": "L'Altruiste",
-       "emoji": "🤐"
+       "emoji": "🤐",
+       "description": "3 matchs d'affilée avec une passe décisive, sans marquer toi-même"
       },
       {
        "threshold": 5,
        "rarity": "LEGENDARY",
        "title": "Le Père Noël",
-       "emoji": "🎅"
+       "emoji": "🎅",
+       "description": "5 matchs d'affilée avec une passe décisive, sans marquer — que des cadeaux"
       }
      ],
      "holders": []
@@ -33407,25 +33427,29 @@
        "threshold": 1,
        "rarity": "COMMON",
        "title": "Homme du match",
-       "emoji": "👑"
+       "emoji": "👑",
+       "description": "Être élu homme du match"
       },
       {
        "threshold": 3,
        "rarity": "RARE",
        "title": "Légende du terrain",
-       "emoji": "🏆"
+       "emoji": "🏆",
+       "description": "3 fois homme du match dans la saison"
       },
       {
        "threshold": 5,
        "rarity": "EPIC",
        "title": "Idole du vestiaire",
-       "emoji": "🌟"
+       "emoji": "🌟",
+       "description": "5 fois homme du match dans la saison"
       },
       {
        "threshold": 10,
        "rarity": "LEGENDARY",
        "title": "Chouchou du vestiaire",
-       "emoji": "💅"
+       "emoji": "💅",
+       "description": "10 fois homme du match dans la saison — le trophée a ton nom gravé dessus"
       }
      ],
      "holders": [
@@ -33448,25 +33472,29 @@
        "threshold": 1,
        "rarity": "COMMON",
        "title": "Patron de la défense",
-       "emoji": "🦁"
+       "emoji": "🦁",
+       "description": "Être élu patron de la défense"
       },
       {
        "threshold": 3,
        "rarity": "RARE",
        "title": "Chef de la garnison",
-       "emoji": "🛡️"
+       "emoji": "🛡️",
+       "description": "3 fois élu patron de la défense dans la saison"
       },
       {
        "threshold": 5,
        "rarity": "EPIC",
        "title": "Général de la défense",
-       "emoji": "⚔️"
+       "emoji": "⚔️",
+       "description": "5 fois élu patron de la défense dans la saison"
       },
       {
        "threshold": 10,
        "rarity": "LEGENDARY",
        "title": "Seigneur de la défense",
-       "emoji": "🤴"
+       "emoji": "🤴",
+       "description": "10 fois élu patron de la défense dans la saison"
       }
      ],
      "holders": []
@@ -33480,7 +33508,8 @@
        "threshold": null,
        "rarity": "RARE",
        "title": "L'Incompris",
-       "emoji": "🤷"
+       "emoji": "🤷",
+       "description": "Être élu homme du match lors d'une défaite de l'équipe"
       }
      ],
      "holders": []
@@ -33494,7 +33523,8 @@
        "threshold": null,
        "rarity": "COMMON",
        "title": "Le Fair-Play",
-       "emoji": "🗳️"
+       "emoji": "🗳️",
+       "description": "Voter pour l'homme du match sur au moins 90% des matchs où tu as toi-même joué (à partir de 3 matchs joués)"
       }
      ],
      "holders": []
@@ -33508,25 +33538,29 @@
        "threshold": 5,
        "rarity": "COMMON",
        "title": "Increvable",
-       "emoji": "🔥"
+       "emoji": "🔥",
+       "description": "5 entraînements d'affilée sans absence"
       },
       {
        "threshold": 10,
        "rarity": "RARE",
        "title": "Machine de guerre",
-       "emoji": "⚡"
+       "emoji": "⚡",
+       "description": "10 entraînements d'affilée sans absence"
       },
       {
        "threshold": 20,
        "rarity": "EPIC",
        "title": "Robocop",
-       "emoji": "🚀"
+       "emoji": "🚀",
+       "description": "20 entraînements d'affilée sans absence"
       },
       {
        "threshold": 30,
        "rarity": "LEGENDARY",
        "title": "Terminator",
-       "emoji": "🤖"
+       "emoji": "🤖",
+       "description": "30 entraînements d'affilée sans absence — tu reviendras"
       }
      ],
      "holders": []
@@ -33540,25 +33574,29 @@
        "threshold": 20,
        "rarity": "COMMON",
        "title": "Pilier du groupe",
-       "emoji": "🏛️"
+       "emoji": "🏛️",
+       "description": "20 présences aux entraînements"
       },
       {
        "threshold": 50,
        "rarity": "RARE",
        "title": "Membre à vie",
-       "emoji": "🏅"
+       "emoji": "🏅",
+       "description": "50 présences aux entraînements"
       },
       {
        "threshold": 75,
        "rarity": "EPIC",
        "title": "Chasuble à vie",
-       "emoji": "🦺"
+       "emoji": "🦺",
+       "description": "75 présences aux entraînements"
       },
       {
        "threshold": 100,
        "rarity": "LEGENDARY",
        "title": "Le Stakhanoviste",
-       "emoji": "⚙️"
+       "emoji": "⚙️",
+       "description": "100 présences aux entraînements — la productivité incarnée"
       }
      ],
      "holders": []
@@ -33572,19 +33610,22 @@
        "threshold": 1,
        "rarity": "RARE",
        "title": "Le Mois Parfait",
-       "emoji": "📅"
+       "emoji": "📅",
+       "description": "100% de présence, entraînements et matchs confondus, sur un mois (au moins 3 occasions)"
       },
       {
        "threshold": 3,
        "rarity": "EPIC",
        "title": "Le Bon Élève",
-       "emoji": "📚"
+       "emoji": "📚",
+       "description": "3 mois parfaits dans la saison"
       },
       {
        "threshold": 6,
        "rarity": "LEGENDARY",
        "title": "L'Exemplaire",
-       "emoji": "🎓"
+       "emoji": "🎓",
+       "description": "6 mois parfaits dans la saison"
       }
      ],
      "holders": []
@@ -33598,7 +33639,8 @@
        "threshold": null,
        "rarity": "COMMON",
        "title": "Le Beau Parleur",
-       "emoji": "🤥"
+       "emoji": "🤥",
+       "description": "Se déclarer présent à un entraînement... et ne jamais y avoir mis les pieds"
       }
      ],
      "holders": []
@@ -33612,7 +33654,8 @@
        "threshold": null,
        "rarity": "COMMON",
        "title": "L'Invité Surprise",
-       "emoji": "👻"
+       "emoji": "👻",
+       "description": "Se déclarer absent (ou ne pas répondre) et débarquer quand même à l'entraînement"
       }
      ],
      "holders": []
@@ -33626,7 +33669,8 @@
        "threshold": null,
        "rarity": "EPIC",
        "title": "Le Survivant de l'Hiver",
-       "emoji": "🥵"
+       "emoji": "🥵",
+       "description": "100% de présence validée par le coach aux entraînements de décembre et janvier (attribué à la fin de l'hiver)"
       }
      ],
      "holders": []
@@ -33640,25 +33684,29 @@
        "threshold": 15,
        "rarity": "COMMON",
        "title": "Vétéran",
-       "emoji": "🎖️"
+       "emoji": "🎖️",
+       "description": "15 matchs joués"
       },
       {
        "threshold": 30,
        "rarity": "RARE",
        "title": "Capitaine de route",
-       "emoji": "🚌"
+       "emoji": "🚌",
+       "description": "30 matchs joués"
       },
       {
        "threshold": 50,
        "rarity": "EPIC",
        "title": "Le Demi-Siècle",
-       "emoji": "🏟️"
+       "emoji": "🏟️",
+       "description": "50 matchs joués"
       },
       {
        "threshold": 100,
        "rarity": "LEGENDARY",
        "title": "Le Centurion",
-       "emoji": "🗿"
+       "emoji": "🗿",
+       "description": "100 matchs joués — on va te mettre une plaque"
       }
      ],
      "holders": []
@@ -33672,19 +33720,22 @@
        "threshold": 15,
        "rarity": "RARE",
        "title": "Le Vétéran de la Défense",
-       "emoji": "🪖"
+       "emoji": "🪖",
+       "description": "15 titularisations en défense"
       },
       {
        "threshold": 30,
        "rarity": "EPIC",
        "title": "Le Cadre Défensif",
-       "emoji": "🏗️"
+       "emoji": "🏗️",
+       "description": "30 titularisations en défense"
       },
       {
        "threshold": 50,
        "rarity": "LEGENDARY",
        "title": "La Légende de l'Arrière-Garde",
-       "emoji": "🦾"
+       "emoji": "🦾",
+       "description": "50 titularisations en défense"
       }
      ],
      "holders": []
@@ -33698,19 +33749,22 @@
        "threshold": 3,
        "rarity": "RARE",
        "title": "L'Historique",
-       "emoji": "📜"
+       "emoji": "📜",
+       "description": "Avoir fait partie de l'effectif sur 3 saisons différentes"
       },
       {
        "threshold": 5,
        "rarity": "EPIC",
        "title": "Le Monument",
-       "emoji": "🗽"
+       "emoji": "🗽",
+       "description": "Avoir fait partie de l'effectif sur 5 saisons différentes"
       },
       {
        "threshold": 8,
        "rarity": "LEGENDARY",
        "title": "La Mémoire du Club",
-       "emoji": "📖"
+       "emoji": "📖",
+       "description": "Avoir fait partie de l'effectif sur 8 saisons différentes"
       }
      ],
      "holders": []
@@ -33724,7 +33778,8 @@
        "threshold": null,
        "rarity": "RARE",
        "title": "Le Silencieux",
-       "emoji": "🤫"
+       "emoji": "🤫",
+       "description": "10 matchs joués sans un seul but, passe ou carton — le taulier de l’ombre"
       }
      ],
      "holders": []
@@ -33738,7 +33793,8 @@
        "threshold": null,
        "rarity": "RARE",
        "title": "L'Intérimaire",
-       "emoji": "💼"
+       "emoji": "💼",
+       "description": "Jouer un match, être absent plus d'un mois complet pendant que l'équipe continue de jouer, puis revenir sur la feuille de match"
       }
      ],
      "holders": []
@@ -33752,7 +33808,8 @@
        "threshold": null,
        "rarity": "RARE",
        "title": "Le Taulier",
-       "emoji": "🧷"
+       "emoji": "🧷",
+       "description": "Être titulaire dans au moins 80% de tes matchs joués (minimum 10 matchs)"
       }
      ],
      "holders": []
@@ -33766,7 +33823,8 @@
        "threshold": null,
        "rarity": "RARE",
        "title": "Le Garde du Corps",
-       "emoji": "🪑"
+       "emoji": "🪑",
+       "description": "Être nommé remplaçant 5 matchs consécutifs"
       }
      ],
      "holders": []
@@ -33780,19 +33838,22 @@
        "threshold": 1,
        "rarity": "COMMON",
        "title": "Carton facile",
-       "emoji": "🟨"
+       "emoji": "🟨",
+       "description": "Écoper de ton premier carton jaune de la saison"
       },
       {
        "threshold": 5,
        "rarity": "RARE",
        "title": "Chaud bouillant",
-       "emoji": "🌶️"
+       "emoji": "🌶️",
+       "description": "5 cartons jaunes dans la saison"
       },
       {
        "threshold": 10,
        "rarity": "EPIC",
        "title": "Abonné du carton",
-       "emoji": "📇"
+       "emoji": "📇",
+       "description": "10 cartons jaunes dans la saison — carte de fidélité offerte"
       }
      ],
      "holders": []
@@ -33806,13 +33867,15 @@
        "threshold": 1,
        "rarity": "RARE",
        "title": "Voyou du club",
-       "emoji": "🟥"
+       "emoji": "🟥",
+       "description": "Écoper de ton premier carton rouge de la saison"
       },
       {
        "threshold": 2,
        "rarity": "EPIC",
        "title": "Interdit de stade",
-       "emoji": "🚫"
+       "emoji": "🚫",
+       "description": "2 cartons rouges dans la saison"
       }
      ],
      "holders": []
@@ -33826,19 +33889,22 @@
        "threshold": 10,
        "rarity": "RARE",
        "title": "Le Calme Olympien",
-       "emoji": "🧘"
+       "emoji": "🧘",
+       "description": "10 matchs d'affilée sans le moindre carton"
       },
       {
        "threshold": 20,
        "rarity": "EPIC",
        "title": "Sang-Froid",
-       "emoji": "🧊"
+       "emoji": "🧊",
+       "description": "20 matchs d'affilée sans le moindre carton"
       },
       {
        "threshold": 40,
        "rarity": "LEGENDARY",
        "title": "L'Iceberg",
-       "emoji": "🏔️"
+       "emoji": "🏔️",
+       "description": "30 matchs d'affilée sans le moindre carton"
       }
      ],
      "holders": []
@@ -33852,7 +33918,8 @@
        "threshold": null,
        "rarity": "EPIC",
        "title": "Jekyll & Hyde",
-       "emoji": "🎭"
+       "emoji": "🎭",
+       "description": "Marquer un but ET recevoir un carton rouge dans le même match — du héros au hors-jeu"
       }
      ],
      "holders": []
@@ -33866,25 +33933,29 @@
        "threshold": 1,
        "rarity": "COMMON",
        "title": "La Muraille de Ronchin",
-       "emoji": "🧱"
+       "emoji": "🧱",
+       "description": "Titulaire en défense lors d’une rencontre terminée sans encaisser de but"
       },
       {
        "threshold": 2,
        "rarity": "RARE",
        "title": "Le Roc",
-       "emoji": "🪨"
+       "emoji": "🪨",
+       "description": "2 rencontres titulaire en défense sans encaisser de but dans la saison"
       },
       {
        "threshold": 5,
        "rarity": "EPIC",
        "title": "La Forteresse",
-       "emoji": "🏰"
+       "emoji": "🏰",
+       "description": "5 rencontres titulaire en défense sans encaisser de but dans la saison"
       },
       {
        "threshold": 7,
        "rarity": "LEGENDARY",
        "title": "L’Inébranlable",
-       "emoji": "⛰️"
+       "emoji": "⛰️",
+       "description": "7 rencontres titulaire en défense sans encaisser de but dans la saison"
       }
      ],
      "holders": []
@@ -33898,25 +33969,29 @@
        "threshold": 1,
        "rarity": "COMMON",
        "title": "Le Portier",
-       "emoji": "🧤"
+       "emoji": "🧤",
+       "description": "Titulaire au poste de gardien lors d’une rencontre terminée sans encaisser de but"
       },
       {
        "threshold": 2,
        "rarity": "RARE",
        "title": "Les Mains d'Or",
-       "emoji": "🥇"
+       "emoji": "🥇",
+       "description": "2 rencontres titulaire gardien sans encaisser de but dans la saison"
       },
       {
        "threshold": 5,
        "rarity": "EPIC",
        "title": "Les Mains de Diamant",
-       "emoji": "💎"
+       "emoji": "💎",
+       "description": "5 rencontres titulaire gardien sans encaisser de but dans la saison"
       },
       {
        "threshold": 7,
        "rarity": "LEGENDARY",
        "title": "Les Mains Légendaires",
-       "emoji": "✨"
+       "emoji": "✨",
+       "description": "7 rencontres titulaire gardien sans encaisser de but dans la saison"
       }
      ],
      "holders": []
@@ -33930,19 +34005,22 @@
        "threshold": 2,
        "rarity": "RARE",
        "title": "Le Cadenas",
-       "emoji": "🔒"
+       "emoji": "🔒",
+       "description": "2 rencontres d'affilée titulaire en défense ou au but sans encaisser de but"
       },
       {
        "threshold": 3,
        "rarity": "EPIC",
        "title": "Le Coffre-Fort",
-       "emoji": "🔐"
+       "emoji": "🔐",
+       "description": "3 rencontres d'affilée titulaire en défense ou au but sans encaisser de but"
       },
       {
        "threshold": 5,
        "rarity": "LEGENDARY",
        "title": "Fort Knox",
-       "emoji": "🏦"
+       "emoji": "🏦",
+       "description": "5 rencontres d'affilée titulaire en défense ou au but sans encaisser de but"
       }
      ],
      "holders": []
@@ -33956,25 +34034,29 @@
        "threshold": 3,
        "rarity": "COMMON",
        "title": "Le Dépanneur",
-       "emoji": "🩹"
+       "emoji": "🩹",
+       "description": "Titulaire à 3 postes différents dans la saison"
       },
       {
        "threshold": 4,
        "rarity": "RARE",
        "title": "Le Touche-à-Tout",
-       "emoji": "🔀"
+       "emoji": "🔀",
+       "description": "Titulaire à 4 postes différents dans la saison"
       },
       {
        "threshold": 5,
        "rarity": "EPIC",
        "title": "L'Homme à Tout Faire",
-       "emoji": "🛠️"
+       "emoji": "🛠️",
+       "description": "Titulaire à 5 postes différents dans la saison"
       },
       {
        "threshold": 6,
        "rarity": "LEGENDARY",
        "title": "Le Caméléon",
-       "emoji": "🦎"
+       "emoji": "🦎",
+       "description": "Titulaire à 6 postes différents dans la saison"
       }
      ],
      "holders": []
@@ -33988,19 +34070,22 @@
        "threshold": 1,
        "rarity": "RARE",
        "title": "Le Super Sub",
-       "emoji": "🔄"
+       "emoji": "🔄",
+       "description": "Entrer en cours de jeu et marquer ou faire une passe décisive"
       },
       {
        "threshold": 3,
        "rarity": "EPIC",
        "title": "L'Impact Immédiat",
-       "emoji": "💫"
+       "emoji": "💫",
+       "description": "3 matchs décisif (but ou passe) après être entré en cours de jeu, dans la saison"
       },
       {
        "threshold": 5,
        "rarity": "LEGENDARY",
        "title": "Le Joker",
-       "emoji": "🤹"
+       "emoji": "🤹",
+       "description": "5 matchs décisif (but ou passe) après être entré en cours de jeu, dans la saison"
       }
      ],
      "holders": []
@@ -34014,25 +34099,29 @@
        "threshold": 5,
        "rarity": "COMMON",
        "title": "Le Routard",
-       "emoji": "🧳"
+       "emoji": "🧳",
+       "description": "Jouer 5 matchs à l’extérieur dans la saison"
       },
       {
        "threshold": 10,
        "rarity": "RARE",
        "title": "Le Globe-Trotteur",
-       "emoji": "🌍"
+       "emoji": "🌍",
+       "description": "Jouer 10 matchs à l’extérieur dans la saison"
       },
       {
        "threshold": 20,
        "rarity": "EPIC",
        "title": "Le Nomade",
-       "emoji": "🐪"
+       "emoji": "🐪",
+       "description": "Jouer 15 matchs à l’extérieur dans la saison"
       },
       {
        "threshold": 30,
        "rarity": "LEGENDARY",
        "title": "Le Roi de la Route",
-       "emoji": "🛣️"
+       "emoji": "🛣️",
+       "description": "Jouer 20 matchs à l’extérieur dans la saison"
       }
      ],
      "holders": []
@@ -34046,19 +34135,22 @@
        "threshold": 3,
        "rarity": "COMMON",
        "title": "Le Porte-Bonheur",
-       "emoji": "🍀"
+       "emoji": "🍀",
+       "description": "Gagner 3 de tes matchs d'affilée (titulaire ou remplaçant)"
       },
       {
        "threshold": 5,
        "rarity": "RARE",
        "title": "Le Trèfle à Quatre Feuilles",
-       "emoji": "☘️"
+       "emoji": "☘️",
+       "description": "Gagner 5 de tes matchs d'affilée"
       },
       {
        "threshold": 8,
        "rarity": "EPIC",
        "title": "La Baraka",
-       "emoji": "🌈"
+       "emoji": "🌈",
+       "description": "Gagner 8 de tes matchs d'affilée"
       }
      ],
      "holders": []
@@ -34072,19 +34164,22 @@
        "threshold": 3,
        "rarity": "RARE",
        "title": "Le Chat Noir",
-       "emoji": "🐈‍⬛"
+       "emoji": "🐈‍⬛",
+       "description": "Perdre 3 de tes matchs d'affilée (titulaire ou remplaçant)"
       },
       {
        "threshold": 5,
        "rarity": "EPIC",
        "title": "Le Vendredi 13",
-       "emoji": "📆"
+       "emoji": "📆",
+       "description": "Perdre 5 de tes matchs d'affilée"
       },
       {
        "threshold": 8,
        "rarity": "LEGENDARY",
        "title": "La Malédiction",
-       "emoji": "💀"
+       "emoji": "💀",
+       "description": "Perdre 8 de tes matchs d'affilée"
       }
      ],
      "holders": []
@@ -34098,7 +34193,8 @@
        "threshold": null,
        "rarity": "EPIC",
        "title": "Le Braquage",
-       "emoji": "🥷"
+       "emoji": "🥷",
+       "description": "Être l’unique buteur lors d’une victoire 1-0"
       }
      ],
      "holders": []
@@ -34112,7 +34208,8 @@
        "threshold": null,
        "rarity": "RARE",
        "title": "Le Footballeur du Dimanche",
-       "emoji": "🏖️"
+       "emoji": "🏖️",
+       "description": "Jouer un match le week-end sans avoir mis les pieds à un seul entraînement dans la semaine précédente"
       }
      ],
      "holders": []
@@ -34126,7 +34223,8 @@
        "threshold": null,
        "rarity": "RARE",
        "title": "Le Naufragé",
-       "emoji": "🤕"
+       "emoji": "🤕",
+       "description": "Être titulaire ou remplaçant lors d’une défaite par au moins 4 buts d’écart — la fameuse valise de D6"
       }
      ],
      "holders": []
@@ -34140,25 +34238,29 @@
        "threshold": 6,
        "rarity": "COMMON",
        "title": "Le Régulier",
-       "emoji": "🎵"
+       "emoji": "🎵",
+       "description": "Note moyenne d’au moins 6/10 sur la saison (10 matchs notés minimum)"
       },
       {
        "threshold": 6.5,
        "rarity": "RARE",
        "title": "Le Métronome",
-       "emoji": "🎻"
+       "emoji": "🎻",
+       "description": "Note moyenne d’au moins 6,5/10 sur la saison (10 matchs notés minimum)"
       },
       {
        "threshold": 7,
        "rarity": "EPIC",
        "title": "Le Chef d'Orchestre",
-       "emoji": "🎼"
+       "emoji": "🎼",
+       "description": "Note moyenne d’au moins 7/10 sur la saison (10 matchs notés minimum)"
       },
       {
        "threshold": 7.5,
        "rarity": "LEGENDARY",
        "title": "La Partition Parfaite",
-       "emoji": "🎹"
+       "emoji": "🎹",
+       "description": "Note moyenne d’au moins 7,5/10 sur la saison (10 matchs notés minimum)"
       }
      ],
      "holders": []
@@ -34172,7 +34274,8 @@
        "threshold": null,
        "rarity": "EPIC",
        "title": "Le Dernier de Cordée",
-       "emoji": "🐢"
+       "emoji": "🐢",
+       "description": "Fin de saison : la note moyenne la plus basse parmi les joueurs ayant joué au moins la moitié des matchs de l'équipe"
       }
      ],
      "holders": []
@@ -34186,7 +34289,8 @@
        "threshold": null,
        "rarity": "LEGENDARY",
        "title": "Le Couteau Suisse",
-       "emoji": "🔧"
+       "emoji": "🔧",
+       "description": "Atteindre au moins un palier dans 15 badges évolutifs différents sur une même saison"
       }
      ],
      "holders": []
