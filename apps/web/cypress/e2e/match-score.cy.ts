@@ -78,8 +78,11 @@ describe('Saisie du score', () => {
     cy.contains('Victoire').should('be.visible')
     cy.contains(`${OPPONENT} 2 – 3 US Ronchin`).should('be.visible')
 
+    // In the match setup (opened by itself on a played match with no compo yet), saving the
+    // score moves straight on to the compo step, the score step now ticked as done.
     cy.contains('button', 'Enregistrer le score').click()
-    cy.contains('button', 'Score enregistré').should('be.disabled')
+    cy.contains('Présence et composition').should('be.visible')
+    cy.get('[role="tab"][aria-label="1. Score (fait)"]').should('exist')
 
     // Stored as (home = opponent, away = us)
     cy.request({
