@@ -248,13 +248,79 @@ describe('match wizard (coach, composition already saved → events step)', () =
     expect(fakeApi.called('PATCH', /\/matches\/[^/]+$/)).toHaveLength(0)
   })
 
-  it('says so when the last compo cannot be fetched, instead of doing nothing', async () => {
-    const user = await openWizard()
-    await user.click(screen.getByRole('tab', { name: /^2\. Compo/ }))
-    fakeApi.on('GET', /\/matches$/, { message: 'Erreur serveur' }, 500)
-    await user.click(screen.getByRole('button', { name: 'Reprendre la compo du dernier match' }))
-    await settle()
-    expect(screen.getByText('Impossible de récupérer la compo du dernier match. Réessaie.')).toBeInTheDocument()
+  describe('« Reprendre la compo du dernier match »', () => {
+    // The match being filled is Opponent 0, played 2026-09-02 at 15:00.
+    const current = () => fixtures.roles.coach[`/matches/${meta.matchIds[0]}`] as Record<string, unknown>
+    const template = () =>
+      (fixtures.roles.coach[`/matches/${meta.matchIds[0]}/composition`] as { userId: string | null; isStarter: boolean }[]).filter((e) => e.userId)
+    const other = (id: string, opponent: string, date: string, kickOffTime: string | null, status = 'PLAYED') => ({
+      ...current(),
+      id,
+      opponent,
+      date,
+      kickOffTime,
+      status,
+    })
+    async function copyFrom(matches: Record<string, unknown>[], compositions: Record<string, unknown[]>) {
+      const user = await openWizard()
+      await user.click(screen.getByRole('tab', { name: /^2\. Compo/ }))
+      fakeApi.on('GET', /\/matches$/, [current(), ...matches])
+      for (const [id, entries] of Object.entries(compositions)) {
+        fakeApi.on('GET', new RegExp(`/matches/${id}/composition$`), entries)
+      }
+      await user.click(screen.getByRole('button', { name: 'Reprendre la compo du dernier match' }))
+      await settle()
+      return user
+    }
+    const fetchedCompositions = () =>
+      fakeApi.called('GET', /\/composition$/).map((c) => c.url.split('/')[2])
+
+    it('takes the latest match strictly before this one: same day only with an earlier kick-off', async () => {
+      await copyFrom(
+        [
+          other('later-same-day', 'Plus Tard FC', '2026-09-02', '18:00:00'),
+          other('after', 'Après FC', '2026-09-05', '15:00:00'),
+          other('not-played', 'Pas Joué FC', '2026-09-01', '15:00:00', 'SCHEDULED'),
+          other('earlier-same-day', 'Matin FC', '2026-09-02', '10:00:00'),
+          other('no-time', 'Sans Heure FC', '2026-09-02', null),
+          other('day-before', 'Veille FC', '2026-09-01', '15:00:00'),
+        ],
+        { 'earlier-same-day': template(), 'no-time': template(), 'day-before': template() },
+      )
+      expect(screen.getByText(/Compo reprise du match contre Matin FC/)).toBeInTheDocument()
+      expect(fetchedCompositions()).not.toContain('later-same-day')
+      expect(fetchedCompositions()).not.toContain('after')
+      expect(fetchedCompositions()).not.toContain('not-played')
+      // Starters back on their spots.
+      const starters = template().filter((e) => e.isStarter).length
+      expect(screen.getByLabelText(`${starters} titulaires sur 11`)).toBeInTheDocument()
+    })
+
+    it('a match with no kick-off time on the same day counts as earlier', async () => {
+      await copyFrom([other('no-time', 'Sans Heure FC', '2026-09-02', null)], { 'no-time': template() })
+      expect(screen.getByText(/Compo reprise du match contre Sans Heure FC/)).toBeInTheDocument()
+    })
+
+    it('skips a compo with nobody registered and says when nothing is found', async () => {
+      const onlyGuests = [{ ...template()[0], userId: null, guestFirstName: 'Invité', guestLastName: 'Seul' }]
+      await copyFrom([other('guests-only', 'Invités FC', '2026-09-01', '15:00:00')], { 'guests-only': onlyGuests })
+      expect(screen.getByText('Aucune compo trouvée sur les derniers matchs.')).toBeInTheDocument()
+    })
+
+    it('keeps the players without an account already added, on the bench', async () => {
+      await copyFrom([other('day-before', 'Veille FC', '2026-09-01', '15:00:00')], { 'day-before': template() })
+      expect(screen.getByText(/Joueurs non inscrits gardés sur le banc/)).toBeInTheDocument()
+      expect(screen.queryByText(/Présents pas encore placés/)).toBeNull()
+    })
+
+    it('says so when the last compo cannot be fetched, instead of doing nothing', async () => {
+      const user = await openWizard()
+      await user.click(screen.getByRole('tab', { name: /^2\. Compo/ }))
+      fakeApi.on('GET', /\/matches$/, { message: 'Erreur serveur' }, 500)
+      await user.click(screen.getByRole('button', { name: 'Reprendre la compo du dernier match' }))
+      await settle()
+      expect(screen.getByText('Impossible de récupérer la compo du dernier match. Réessaie.')).toBeInTheDocument()
+    })
   })
 
   it('the match can be edited from any step', async () => {

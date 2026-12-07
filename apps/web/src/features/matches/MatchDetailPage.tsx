@@ -1560,13 +1560,20 @@ export function MatchDetailPage() {
         const restored = slotsFromSaved(
           entries.filter((e) => e.isStarter).map((e) => ({ key: e.userId as string, x: e.formationX, y: e.formationY })),
         )
+        // Players without an account added for this match don't exist in the old compo: they
+        // stay, on the bench (or still watching), rather than popping up as "not placed".
+        const keptGuests = Object.keys(guests).filter((k) => !lineupValue.spectators.includes(k))
+        const keptWatching = Object.keys(guests).filter((k) => lineupValue.spectators.includes(k))
         setFormation(restored.formation)
         applyLineup({
           slots: restored.slots,
-          bench: entries.filter((e) => !e.isStarter && !e.isSpectator).map((e) => e.userId as string),
-          spectators: entries.filter((e) => e.isSpectator).map((e) => e.userId as string),
+          bench: [...entries.filter((e) => !e.isStarter && !e.isSpectator).map((e) => e.userId as string), ...keptGuests],
+          spectators: [...entries.filter((e) => e.isSpectator).map((e) => e.userId as string), ...keptWatching],
         })
-        setCopyLastNotice(`Compo reprise du match contre ${m.opponent} — ajuste ce qui a changé.`)
+        setCopyLastNotice(
+          `Compo reprise du match contre ${m.opponent} — ajuste ce qui a changé.` +
+            (keptGuests.length > 0 ? ` Joueurs non inscrits gardés sur le banc.` : ''),
+        )
         return
       }
       setCopyLastNotice('Aucune compo trouvée sur les derniers matchs.')
