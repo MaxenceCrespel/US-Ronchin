@@ -16,7 +16,6 @@ import {
   Shield,
   Star,
   Trash2,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react'
@@ -63,6 +62,7 @@ import type {
   GoalType,
   Match,
   MatchAttendance,
+  MatchEvent,
   MatchEventType,
   MatchHomeAway,
 } from '@/lib/types'
@@ -74,12 +74,14 @@ import { AccountLevelRing, useAllAccountLevels } from '@/components/AccountLevel
 import { SortableTableHead } from '@/components/SortableTableHead'
 import { bandForY, PitchFormationEditor } from './PitchFormationEditor'
 import { PostMatchPitchView } from './PostMatchPitchView'
+import { OwnGoalIcon } from './match-icons'
 import { PlayerSpotlightCard, PlayerSpotlightCarousel } from './PlayerSpotlightCard'
 import { guestFullName, shortName } from './name-format'
-import { DEFAULT_FORMATION, FORMATIONS, guessFormation, slotCodesForLayout, splitByRatio } from './formations'
+import { DEFAULT_FORMATION, FORMATIONS, positionCodes } from './formations'
+import { formationSlots, slotsFromOrder, slotsFromSaved } from './lineup-slots'
+import { LineupPitchEditor, type LineupCandidate, type LineupState } from './LineupPitchEditor'
 import { optimisticAttendance } from '@/lib/optimistic-attendance'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { PositionLegend } from '@/components/PositionLegend'
 import { MatchConvocationCard } from './MatchConvocationCard'
 import { FinalScore, ScoreEditor } from './MatchScore'
 import {
@@ -87,6 +89,7 @@ import {
   deleteEvent,
   deleteMatch,
   fetchComposition,
+  fetchMatches,
   fetchEvents,
   fetchMatch,
   fetchDefenseBoss,
@@ -107,38 +110,15 @@ import {
 } from './api'
 import { parisWallTimeToDate } from '@/lib/paris-time'
 
-/** Largest-remainder split — keeps sensible row sizes even when the squad isn't exactly 11. */
-function shuffle<T>(arr: T[]): T[] {
-  const result = [...arr]
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[result[i], result[j]] = [result[j], result[i]]
-  }
-  return result
-}
+type ConfigStep = 'score' | 'lineup' | 'events' | 'recap'
 
-/** Lays out the chosen formation's slots; the coach can still drag players to fine-tune afterwards. */
-function layoutForFormation(
-  formationKey: string,
-  starterIds: string[],
-): Record<string, { x: number; y: number }> {
-  const result: Record<string, { x: number; y: number }> = {}
-  if (starterIds.length === 0) return result
-  const [gk, ...rest] = starterIds
-  result[gk] = { x: 50, y: 92 }
-  const formation = FORMATIONS[formationKey] ?? FORMATIONS[DEFAULT_FORMATION]
-  const counts = splitByRatio(rest.length, formation.rows.map((r) => r.ratio))
-  let cursor = 0
-  formation.rows.forEach((row, i) => {
-    const n = counts[i]
-    const ids = rest.slice(cursor, cursor + n)
-    cursor += n
-    ids.forEach((id, j) => {
-      result[id] = { x: (100 / (ids.length + 1)) * (j + 1), y: row.y }
-    })
-  })
-  return result
-}
+const CLUB_NAME = 'US Ronchin'
+// Row label for own goals in the recaps — the same red ball as everywhere else, plus the words.
+const ownGoalLabel = (
+  <span className="inline-flex items-center gap-1">
+    <OwnGoalIcon size={14} /> Contre son camp
+  </span>
+)
 
 const EVENT_LABELS: Record<MatchEventType, string> = {
   GOAL: 'But',
@@ -152,45 +132,8 @@ const EVENT_LABELS: Record<MatchEventType, string> = {
 // own goal as a special case of scoring.
 type EventFlowType = MatchEventType | 'OWN_GOAL'
 
-const EVENT_TYPE_BUTTONS: { type: EventFlowType; label: string }[] = [
-  { type: 'GOAL', label: 'But' },
-  { type: 'YELLOW_CARD', label: 'Carton jaune' },
-  { type: 'RED_CARD', label: 'Carton rouge' },
-  { type: 'OWN_GOAL', label: 'CSC' },
-]
 
-// A soccer ball (circle + classic center pentagon), not lucide's Volleyball — same shape as
-// a regular goal's ball, just red, since a CSC is still a goal, only a bad one.
-function OwnGoalIcon({ size = 'md' }: { size?: 'sm' | 'md' }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={cn('text-red-600', size === 'sm' ? 'size-3.5' : 'size-5')}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="12" cy="12" r="9.5" />
-      <polygon
-        points="12,8.5 15.33,10.92 14.06,14.83 9.94,14.83 8.67,10.92"
-        fill="currentColor"
-        stroke="none"
-      />
-      <line x1="12" y1="8.5" x2="12" y2="3" />
-      <line x1="15.33" y1="10.92" x2="20.56" y2="9.22" />
-      <line x1="14.06" y1="14.83" x2="17.29" y2="19.28" />
-      <line x1="9.94" y1="14.83" x2="6.71" y2="19.28" />
-      <line x1="8.67" y1="10.92" x2="3.44" y2="9.22" />
-    </svg>
-  )
-}
 
-const GOAL_TYPE_LABELS: Record<GoalType, string> = {
-  PENALTY: 'Pénalty',
-  OWN_GOAL: 'Contre son camp',
-}
 
 type MatchStatSortKey = 'name' | 'avgRating' | 'myRating' | 'goals' | 'assists' | 'yellow' | 'red'
 
@@ -309,7 +252,8 @@ function RatingLegend({ value }: { value?: number }) {
   const half = low !== high
   return (
     <div
-      className="bg-card sticky top-0 z-10 -mx-6 flex flex-col gap-2 border-b px-6 pb-2.5 pt-2.5"
+      className="bg-card sticky top-0 z-10 -mx-6 flex flex-col gap-2 border-b px-6 pb-3 pt-4"
+      data-rating-legend=""
       aria-label="Repères de notation"
     >
       <div className="grid grid-cols-11 gap-[3px]" role="group" aria-label="Repères de 0 à 10">
@@ -339,7 +283,7 @@ function RatingLegend({ value }: { value?: number }) {
           )
         })}
       </div>
-      <div className="flex h-[4.3em] flex-col gap-px text-[13px]" aria-live="polite">
+      <div className="flex h-[4.3em] flex-col justify-center gap-px text-[13px]" aria-live="polite">
         {shown == null ? (
           <span className="text-muted-foreground">Touche un chiffre ou bouge un curseur pour voir ce qu'il veut dire.</span>
         ) : (
@@ -502,78 +446,6 @@ function MatchMetaLines({ match, tone = 'light' }: { match: Match; tone?: 'light
   )
 }
 
-type PresenceFlags = { played: boolean; starter: boolean; spectator: boolean }
-type PresenceStatus = 'ABSENT' | 'TITULAIRE' | 'REMPLACANT' | 'SPECTATEUR'
-
-const ABSENT_PRESENCE: PresenceFlags = { played: false, starter: false, spectator: false }
-
-function presenceStatus(state: PresenceFlags): PresenceStatus {
-  if (state.spectator) return 'SPECTATEUR'
-  if (state.played && state.starter) return 'TITULAIRE'
-  if (state.played) return 'REMPLACANT'
-  return 'ABSENT'
-}
-
-function presenceFromStatus(status: PresenceStatus): PresenceFlags {
-  switch (status) {
-    case 'TITULAIRE':
-      return { played: true, starter: true, spectator: false }
-    case 'REMPLACANT':
-      return { played: true, starter: false, spectator: false }
-    case 'SPECTATEUR':
-      return { played: false, starter: false, spectator: true }
-    default:
-      return ABSENT_PRESENCE
-  }
-}
-
-const PRESENCE_OPTIONS: { status: PresenceStatus; label: string }[] = [
-  { status: 'ABSENT', label: 'Absent' },
-  { status: 'TITULAIRE', label: 'Titulaire' },
-  { status: 'REMPLACANT', label: 'Rempl.' },
-  { status: 'SPECTATEUR', label: 'Spect.' },
-]
-
-/** One tap picks the status directly — no checkbox combination to work out (a titulaire used
- * to need "A joué" AND "Titulaire" both checked) and no cycling to remember an order for. */
-function PresenceSegmented({
-  value,
-  onChange,
-}: {
-  value: PresenceFlags
-  onChange: (next: PresenceFlags) => void
-}) {
-  const current = presenceStatus(value)
-  return (
-    <div className="flex gap-1">
-      {PRESENCE_OPTIONS.map(({ status, label }) => {
-        const selected = current === status
-        return (
-          <button
-            key={status}
-            type="button"
-            onClick={() => onChange(presenceFromStatus(status))}
-            className={cn(
-              'flex-1 rounded-md border px-1.5 py-1.5 text-xs font-medium transition-colors',
-              selected
-                ? status === 'TITULAIRE'
-                  ? 'bg-club-blue border-club-blue text-white'
-                  : status === 'REMPLACANT'
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
-                    : status === 'SPECTATEUR'
-                      ? 'border-amber-600 bg-amber-50 text-amber-700'
-                      : 'border-input bg-accent text-foreground'
-                : 'border-input text-muted-foreground bg-transparent hover:bg-accent',
-            )}
-          >
-            {label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
 export function MatchDetailPage() {
   const { id } = useParams<{ id: string }>()
   const matchId = id!
@@ -590,7 +462,7 @@ export function MatchDetailPage() {
   // a successful save), so the layout doesn't jump around under the coach mid-edit.
   const [configOpen, setConfigOpen] = useState(false)
   const autoOpenedConfigRef = useRef(false)
-  const [configStep, setConfigStep] = useState<'presence' | 'formation' | 'events'>('presence')
+  const [configStep, setConfigStep] = useState<ConfigStep>('score')
   const setWizardBusy = useWizardBusyStore((s) => s.setBusy)
 
   const [statsSortKey, setStatsSortKey] = useState<MatchStatSortKey>('name')
@@ -711,11 +583,10 @@ export function MatchDetailPage() {
   // Players not yet registered in the app — keyed by a synthetic id (their composition row
   // id once saved, or a client-generated placeholder before the first save).
   const [guests, setGuests] = useState<Record<string, { firstName: string; lastName: string }>>({})
-  const [newGuestFirstName, setNewGuestFirstName] = useState('')
-  const [newGuestLastName, setNewGuestLastName] = useState('')
   const [formation, setFormation] = useState(DEFAULT_FORMATION)
-  // Ordered starter keys (userId, or a guest's key) — index determines which fixed formation slot each player occupies.
-  const [slotOrder, setSlotOrder] = useState<string[]>([])
+  // Starter key (userId, or a guest's key) in each fixed spot of the formation — see
+  // formationSlots: goalkeeper first, then each row left to right. A spot can stay empty.
+  const [lineupSlots, setLineupSlots] = useState<(string | null)[]>([])
   useEffect(() => {
     if (compositionQuery.data) {
       const map: Record<string, { played: boolean; starter: boolean; spectator: boolean }> = {}
@@ -733,40 +604,17 @@ export function MatchDetailPage() {
       setPlayerNotes(notes)
       setGuests(guestMap)
 
-      // layoutForFormation always puts the goalkeeper at slotOrder[0] (highest y, closest to
-      // their own goal — see its own y: 92) and slices the rest into formation rows in array
-      // order — so restoring that same order (descending y, not ascending) is what keeps a
-      // reopened composition's players in their saved rows instead of shifted by one slot.
-      const starters = [...compositionQuery.data]
-        .filter((e) => e.isStarter)
-        .sort((a, b) => (b.formationY ?? 0) - (a.formationY ?? 0))
-      setSlotOrder(starters.map((e) => e.userId ?? e.id))
-
-      // Only the per-player x/y is persisted, never which formation produced it — guess it
-      // back from the saved rows' sizes (defence→attack, goalkeeper excluded) so the picker
-      // shows "4-2-3-1" again instead of silently reverting to DEFAULT_FORMATION.
-      const outfieldYs = starters.slice(1).map((e) => e.formationY ?? 0)
-      const rowSizes: number[] = []
-      let lastY: number | null = null
-      for (const y of outfieldYs) {
-        if (lastY !== null && Math.abs(y - lastY) < 0.01) rowSizes[rowSizes.length - 1] += 1
-        else rowSizes.push(1)
-        lastY = y
-      }
-      if (rowSizes.length > 0) setFormation(guessFormation(rowSizes))
+      // Each saved starter goes back to the spot of his saved x/y (slotsFromSaved also works out
+      // which formation produced them — only the coordinates are persisted, not its label).
+      const restored = slotsFromSaved(
+        compositionQuery.data
+          .filter((e) => e.isStarter)
+          .map((e) => ({ key: e.userId ?? e.id, x: e.formationX, y: e.formationY })),
+      )
+      setFormation(restored.formation)
+      setLineupSlots(restored.slots)
     }
   }, [compositionQuery.data])
-
-  function addGuest() {
-    const firstName = newGuestFirstName.trim()
-    const lastName = newGuestLastName.trim()
-    if (!firstName) return
-    const key = `guest-${crypto.randomUUID()}`
-    setGuests((prev) => ({ ...prev, [key]: { firstName, lastName } }))
-    setSelectedPlayers((prev) => ({ ...prev, [key]: { played: true, starter: false, spectator: false } }))
-    setNewGuestFirstName('')
-    setNewGuestLastName('')
-  }
 
   function removeGuest(key: string) {
     setGuests((prev) => {
@@ -786,53 +634,33 @@ export function MatchDetailPage() {
     })
   }
 
-  const starterIds = Object.entries(selectedPlayers)
-    .filter(([, v]) => v.played && v.starter)
-    .map(([id]) => id)
-  // Keep slotOrder in sync when starters are toggled: preserve already-placed players'
-  // order (so dragging one doesn't get undone by an unrelated checkbox change), but any
-  // newly-added starter lands in a random slot rather than always at the end — the coach
-  // then drags to fine-tune instead of everyone showing up in checkbox order.
-  useEffect(() => {
-    setSlotOrder((prev) => {
-      const kept = prev.filter((id) => starterIds.includes(id))
-      const added = shuffle(starterIds.filter((id) => !kept.includes(id)))
-      return [...kept, ...added]
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [starterIds.join(',')])
-
-  const formationCoords = useMemo(
-    () => layoutForFormation(formation, slotOrder),
-    [formation, slotOrder],
-  )
-  // Exact position of each starter's slot ("DG", "MDF"...) — saved with the composition for the
-  // Polyvalent badge, which counts exact positions rather than lines.
-  const formationSlotCodes = useMemo(() => slotCodesForLayout(formation, slotOrder), [formation, slotOrder])
-
-  function swapSlots(a: string, b: string) {
-    setSlotOrder((prev) => {
-      const arr = [...prev]
-      const i = arr.indexOf(a)
-      const j = arr.indexOf(b)
-      if (i === -1 || j === -1) return prev
-      ;[arr[i], arr[j]] = [arr[j], arr[i]]
-      return arr
-    })
+  // The lineup editor works on spots (starters), a bench and spectators; selectedPlayers stays
+  // the per-player record the composition is saved from, rebuilt from those three lists.
+  const pitchSpots = useMemo(() => formationSlots(formation), [formation])
+  const lineupValue: LineupState = {
+    slots: pitchSpots.map((_, i) => lineupSlots[i] ?? null),
+    bench: Object.entries(selectedPlayers)
+      .filter(([, v]) => v.played && !v.starter)
+      .map(([key]) => key),
+    spectators: Object.entries(selectedPlayers)
+      .filter(([, v]) => v.spectator)
+      .map(([key]) => key),
   }
 
-  const formationPlayers = slotOrder.map((id) => {
-    const player = playersQuery.data?.find((p) => p.id === id)
-    const guest = guests[id]
-    const pos = formationCoords[id] ?? { x: 50, y: 50 }
-    return {
-      userId: id,
-      firstName: player?.firstName ?? guest?.firstName ?? '',
-      lastName: player?.lastName ?? guest?.lastName ?? '',
-      x: pos.x,
-      y: pos.y,
-    }
-  })
+  function applyLineup(next: LineupState) {
+    const map: Record<string, { played: boolean; starter: boolean; spectator: boolean }> = {}
+    for (const key of next.slots) if (key) map[key] = { played: true, starter: true, spectator: false }
+    for (const key of next.bench) map[key] = { played: true, starter: false, spectator: false }
+    for (const key of next.spectators) map[key] = { played: false, starter: false, spectator: true }
+    setSelectedPlayers(map)
+    setLineupSlots(next.slots)
+  }
+
+  function addGuestByName(firstName: string, lastName: string): string {
+    const key = `guest-${crypto.randomUUID()}`
+    setGuests((prev) => ({ ...prev, [key]: { firstName, lastName } }))
+    return key
+  }
 
   const compositionMutation = useMutation({
     mutationFn: () =>
@@ -857,14 +685,14 @@ export function MatchDetailPage() {
             // A spectator came to watch, not to play — never a starter, no pitch position.
             if (v.spectator) return { ...identity, isStarter: false, isSpectator: true, note }
             if (!v.starter) return { ...identity, isStarter: false, note }
-            const pos = formationCoords[key]
+            const spot = pitchSpots[lineupValue.slots.indexOf(key)]
             return {
               ...identity,
               isStarter: true,
-              position: pos ? bandForY(pos.y) : undefined,
-              formationX: pos?.x,
-              formationY: pos?.y,
-              slotCode: formationSlotCodes[key],
+              position: spot ? bandForY(spot.y) : undefined,
+              formationX: spot?.x,
+              formationY: spot?.y,
+              slotCode: spot?.code,
               note,
             }
           }),
@@ -910,6 +738,10 @@ export function MatchDetailPage() {
   const [eventUserId, setEventUserId] = useState('')
   const [eventScorerName, setEventScorerName] = useState('')
   const [showOtherScorerInput, setShowOtherScorerInput] = useState(false)
+  const [eventPanelOpen, setEventPanelOpen] = useState(false)
+  // The vote modal opens on a short match summary first — scorers, cards, who played where.
+  const [voteSummarySeen, setVoteSummarySeen] = useState(false)
+  const [copyLastNotice, setCopyLastNotice] = useState<string | null>(null)
 
   function resetEventFlow() {
     setEventFlowStep('scorer')
@@ -1073,8 +905,11 @@ export function MatchDetailPage() {
       }
     }
     setSelectedPlayers(map)
-    setSlotOrder(lineup.slots)
-    if (lineup.formation && FORMATIONS[lineup.formation]) setFormation(lineup.formation)
+    const lineupFormation = lineup.formation && FORMATIONS[lineup.formation] ? lineup.formation : DEFAULT_FORMATION
+    setFormation(lineupFormation)
+    // lineup.slots holds attendance row ids (see MatchConvocationCard) — back to user ids.
+    const userIdByAttendance = new Map((attendanceQuery.data ?? []).map((a) => [a.id, a.userId]))
+    setLineupSlots(slotsFromOrder(lineupFormation, lineup.slots.map((id) => userIdByAttendance.get(id) ?? null)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lineupQuery.data, compositionQuery.data, attendanceQuery.data])
 
@@ -1230,6 +1065,37 @@ export function MatchDetailPage() {
     }
     return map
   }, [eventsQuery.data])
+
+  // "⚽ x2 🎯 🟨" plus the red CSC ball — what a player did this match, shown under his name
+  // wherever teammates vote for or rate him, so nobody has to remember who scored.
+  function statsLine(entry: { userId: string | null; guestFirstName: string | null; guestLastName: string | null }): ReactNode {
+    const guestKey = entry.guestFirstName ? `name:${guestFullName(entry.guestFirstName, entry.guestLastName)}` : null
+    const key = entry.userId ?? guestKey
+    const st = key ? eventStatsByUser[key] : undefined
+    if (!st) return null
+    const times = (n: number) => (n > 1 ? ` x${n}` : '')
+    const text = [
+      st.goals ? `⚽${times(st.goals)}` : '',
+      st.assists ? `🎯${times(st.assists)}` : '',
+      st.yellow ? '🟨' : '',
+      st.red ? '🟥' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    if (!text && !st.ownGoals) return null
+    return (
+      <>
+        {text}
+        {st.ownGoals > 0 && (
+          <>
+            {text && ' '}
+            <OwnGoalIcon size={11} label="contre son camp" />
+            {times(st.ownGoals)}
+          </>
+        )}
+      </>
+    )
+  }
 
   const match = matchQuery.data
 
@@ -1429,7 +1295,7 @@ export function MatchDetailPage() {
             </form>
           </CardContent>
         )}
-        {isCoach && matchTimeHasPassed && (
+        {isCoach && matchTimeHasPassed && (!configOpen || configStep === 'score') && (
           <CardContent>
             <ScoreEditor
               match={match}
@@ -1620,178 +1486,133 @@ export function MatchDetailPage() {
         </Card>
       )
 
-  const presentUserIds = new Set(
-    (attendanceQuery.data ?? []).filter((a) => a.status === 'PRESENT').map((a) => a.userId),
-  )
 
-  function renderPresenceStepCard() {
+  // Our side of the score, whichever of home/away we were — what the goals entered in the
+  // events step are checked against.
+  const ourScore = match.homeAway === 'HOME' ? scoreHome : scoreAway
+  const scoreSaved =
+    match.status === 'PLAYED' && match.scoreHome === scoreHome && match.scoreAway === scoreAway
+
+  function renderScoreStepCard() {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Users className="text-club-blue size-4" />
-            Étape 1/3 — Présence
-          </CardTitle>
-          <CardDescription>
-            Choisis le statut de chaque joueur pour ce match. Rempl. = remplaçant, Spect. = présent sans jouer.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {/* A real <table> forces every column to a fixed width across the whole row, so on
-              a phone the 4-way status control and the note field just get pushed off-screen
-              instead of wrapping — confirmed live at 390px, "Rempl."/"Spect." sat entirely
-              outside the viewport with no visual sign anything was cut off. Stacked rows (name
-              on its own line, buttons wrapping freely underneath) is what the design mockup
-              actually used, and is the only layout that can't overflow horizontally no matter
-              how long a name or how cramped the screen is. */}
-          <div className="flex flex-col divide-y">
-            {playersQuery.data
-              ?.filter((p) => isRosterPlayer(p))
-              // Whoever already answered "Présent" on the attendance poll is overwhelmingly
-              // who actually played — surfacing them first saves scrolling/hunting through
-              // the full roster to tick off the handful who didn't show, or did but skipped
-              // the poll.
-              .slice()
-              .sort((a, b) => {
-                const aPresent = presentUserIds.has(a.id) ? 0 : 1
-                const bPresent = presentUserIds.has(b.id) ? 0 : 1
-                return aPresent - bPresent
-              })
-              .map((player) => {
-                const state = selectedPlayers[player.id] ?? ABSENT_PRESENCE
-                return (
-                  <div key={player.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-                    <p className="text-sm font-medium">
-                      {player.firstName} {player.lastName}
-                    </p>
-                    <PresenceSegmented
-                      value={state}
-                      onChange={(next) =>
-                        setSelectedPlayers((prev) => ({ ...prev, [player.id]: next }))
-                      }
-                    />
-                    {(state.played || state.spectator) && (
-                      <Input
-                        className="h-8 max-w-xs text-xs"
-                        placeholder="ex: licence de Quentin"
-                        value={playerNotes[player.id] ?? ''}
-                        onChange={(e) =>
-                          setPlayerNotes((prev) => ({ ...prev, [player.id]: e.target.value }))
-                        }
-                      />
-                    )}
-                  </div>
-                )
-              })}
-            {Object.entries(guests).map(([key, guest]) => {
-              const state = selectedPlayers[key] ?? ABSENT_PRESENCE
-              return (
-                <div key={key} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium">
-                      {guest.firstName} {guest.lastName}
-                      <span className="text-muted-foreground ml-1.5 text-xs font-normal">
-                        (non inscrit)
-                      </span>
-                    </p>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-7 shrink-0"
-                      onClick={() => removeGuest(key)}
-                      aria-label="Retirer ce joueur"
-                    >
-                      <X className="size-3.5" />
-                    </Button>
-                  </div>
-                  <PresenceSegmented
-                    value={state}
-                    onChange={(next) => setSelectedPlayers((prev) => ({ ...prev, [key]: next }))}
-                  />
-                </div>
-              )
-            })}
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Input
-              placeholder="Prénom"
-              className="h-8 w-28 text-xs"
-              value={newGuestFirstName}
-              onChange={(e) => setNewGuestFirstName(e.target.value)}
-            />
-            <Input
-              placeholder="Nom (optionnel)"
-              className="h-8 w-28 text-xs"
-              value={newGuestLastName}
-              onChange={(e) => setNewGuestLastName(e.target.value)}
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!newGuestFirstName.trim()}
-              onClick={addGuest}
-            >
-              <UserPlus className="size-3.5" />
-              Ajouter un joueur non inscrit
-            </Button>
-          </div>
-
-          <Button className="mt-4" onClick={() => setConfigStep('formation')}>
-            Suivant — Composition tactique
-          </Button>
-        </CardContent>
-      </Card>
+      <div className="flex flex-col gap-3">
+        <p className="text-muted-foreground text-sm">
+          Commence par le score final, au-dessus : les buts saisis plus loin y seront comparés.
+        </p>
+        {scoreMutation.isError && (
+          <p role="alert" className="text-destructive text-sm">
+            Échec de l'enregistrement du score. Réessaie.
+          </p>
+        )}
+        <Button
+          className="self-start"
+          disabled={scoreMutation.isPending}
+          onClick={() =>
+            scoreSaved
+              ? setConfigStep('lineup')
+              : scoreMutation.mutate(undefined, { onSuccess: () => setConfigStep('lineup') })
+          }
+        >
+          {scoreMutation.isPending ? 'Enregistrement...' : 'Suivant : présence et compo'}
+        </Button>
+      </div>
     )
   }
 
-  function renderFormationStepCard() {
+  const attendanceByUser = new Map(
+    (attendanceQuery.data ?? []).filter((a) => a.userId).map((a) => [a.userId as string, a.status]),
+  )
+  const lineupCandidates: LineupCandidate[] = [
+    ...(playersQuery.data ?? [])
+      .filter((p) => isRosterPlayer(p) || selectedPlayers[p.id])
+      .map((p): LineupCandidate => {
+        const status = attendanceByUser.get(p.id)
+        return {
+          key: p.id,
+          firstName: p.firstName,
+          lastName: p.lastName,
+          positions: positionCodes(p.positions),
+          response: status ?? 'NONE',
+          isGuest: false,
+        }
+      }),
+    ...Object.entries(guests).map(
+      ([key, g]): LineupCandidate => ({
+        key,
+        firstName: g.firstName,
+        lastName: g.lastName,
+        positions: [],
+        response: 'PRESENT',
+        isGuest: true,
+      }),
+    ),
+  ]
+  const filledSpots = lineupValue.slots.filter(Boolean).length
+
+  // "Reprendre la compo du dernier match": the most recent played match before this one that
+  // has a composition — its players with an account, in the same spots.
+  async function copyLastComposition() {
+    setCopyLastNotice(null)
+    const matches = await queryClient.fetchQuery({ queryKey: ['matches'], queryFn: fetchMatches })
+    const previous = matches
+      .filter((m) => m.id !== matchId && m.status === 'PLAYED' && m.date <= match!.date)
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 5)
+    for (const m of previous) {
+      const entries = (
+        await queryClient.fetchQuery({ queryKey: ['composition', m.id], queryFn: () => fetchComposition(m.id) })
+      ).filter((e) => e.userId)
+      if (entries.length === 0) continue
+      const restored = slotsFromSaved(
+        entries.filter((e) => e.isStarter).map((e) => ({ key: e.userId as string, x: e.formationX, y: e.formationY })),
+      )
+      setFormation(restored.formation)
+      applyLineup({
+        slots: restored.slots,
+        bench: entries.filter((e) => !e.isStarter && !e.isSpectator).map((e) => e.userId as string),
+        spectators: entries.filter((e) => e.isSpectator).map((e) => e.userId as string),
+      })
+      setCopyLastNotice(`Compo reprise du match contre ${m.opponent} — ajuste ce qui a changé.`)
+      return
+    }
+    setCopyLastNotice('Aucune compo trouvée sur les derniers matchs.')
+  }
+
+  function renderLineupStepCard() {
     return (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Users className="text-club-blue size-4" />
-            Étape 2/3 — Composition tactique
+            Présence et composition
           </CardTitle>
-          <CardDescription>
-            Les titulaires sont placés au hasard — choisis une composition type puis glisse
-            les joueurs pour ajuster.
-          </CardDescription>
+          <CardDescription>Qui a joué où, les remplaçants et les spectateurs.</CardDescription>
         </CardHeader>
-        <CardContent>
-          {formationPlayers.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <PositionLegend />
-              <Select value={formation} onValueChange={setFormation}>
-                <SelectTrigger aria-label="Système de jeu" className="w-28 self-end">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(FORMATIONS).map(([key, f]) => (
-                    <SelectItem key={key} value={key}>
-                      {f.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <PitchFormationEditor players={formationPlayers} onSwap={swapSlots} />
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              Aucun titulaire sélectionné à l'étape précédente.
-            </p>
-          )}
-
+        <CardContent className="flex flex-col gap-4">
+          <LineupPitchEditor
+            candidates={lineupCandidates}
+            formation={formation}
+            value={lineupValue}
+            notes={playerNotes}
+            onChange={applyLineup}
+            onFormationChange={(next, state) => {
+              setFormation(next)
+              applyLineup(state)
+            }}
+            onNoteChange={(key, note) => setPlayerNotes((prev) => ({ ...prev, [key]: note }))}
+            onAddGuest={addGuestByName}
+            onRemoveGuest={removeGuest}
+            onCopyLast={() => void copyLastComposition()}
+          />
+          {copyLastNotice && <p className="text-muted-foreground text-sm">{copyLastNotice}</p>}
           {compositionMutation.isError && (
-            <p role="alert" className="text-destructive mt-2 text-sm">
+            <p role="alert" className="text-destructive text-sm">
               Échec de l'enregistrement de la composition. Réessaie — si ça persiste,
               vérifie ta connexion ou reconnecte-toi.
             </p>
           )}
-          <div className="mt-4 flex gap-2">
-            <Button variant="outline" onClick={() => setConfigStep('presence')}>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setConfigStep('score')}>
               Précédent
             </Button>
             <Button
@@ -1802,7 +1623,11 @@ export function MatchDetailPage() {
                 })
               }
             >
-              {compositionMutation.isPending ? 'Enregistrement...' : 'Enregistrer et continuer'}
+              {compositionMutation.isPending
+                ? 'Enregistrement...'
+                : filledSpots === pitchSpots.length
+                  ? 'Enregistrer et continuer'
+                  : `Enregistrer (${filledSpots}/${pitchSpots.length} titulaires) et continuer`}
             </Button>
           </div>
         </CardContent>
@@ -2064,248 +1889,380 @@ export function MatchDetailPage() {
     )
   }
 
-  function renderEventsCard(editable: boolean) {
+  const eventName = (e: MatchEvent) => (e.user ? `${e.user.firstName} ${e.user.lastName}` : (e.scorerName ?? ''))
+  const assistNameOf = (e: MatchEvent) =>
+    e.assistUser ? `${e.assistUser.firstName} ${e.assistUser.lastName}` : (e.assistName ?? '')
+  const allEvents = eventsQuery.data ?? []
+  const ourGoals = allEvents.filter((e) => e.type === 'GOAL' && e.goalType !== 'OWN_GOAL')
+  const otherEvents = allEvents.filter((e) => e.type !== 'GOAL' || e.goalType === 'OWN_GOAL')
+  const goalGap = ourScore - ourGoals.length
+  const goalCheckHint =
+    goalGap === 0
+      ? 'Le compte est bon : autant de buts saisis que dans le score.'
+      : goalGap > 0
+        ? `Il manque ${goalGap} but${goalGap > 1 ? 's' : ''} par rapport au score de ${ourScore}. Ajoute-les, ou corrige le score.`
+        : `${-goalGap} but${goalGap < -1 ? 's' : ''} de trop par rapport au score de ${ourScore}. Supprime-en, ou corrige le score.`
+
+  // Scorer picker: forwards first, then midfielders, defenders, the goalkeeper, then whoever
+  // came off the bench — where a goal most likely comes from.
+  const LINE_ORDER: Record<string, number> = { FORWARD: 0, MIDFIELDER: 1, DEFENDER: 2, GOALKEEPER: 3 }
+  const positionByKey = new Map((compositionQuery.data ?? []).map((e) => [e.userId ?? e.id, e.position]))
+  const scorerPool = [...eventPlayerPool].sort(
+    (a, b) => (LINE_ORDER[positionByKey.get(a.id) ?? ''] ?? 4) - (LINE_ORDER[positionByKey.get(b.id) ?? ''] ?? 4),
+  )
+
+  function openEventPanel(type: EventFlowType) {
+    selectEventType(type)
+    setEventPanelOpen(true)
+  }
+
+  function minuteControl(event: MatchEvent) {
+    return editingMinuteEventId === event.id ? (
+      <span className="inline-flex items-center gap-1">
+        <Input
+          autoFocus
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={130}
+          aria-label="Minute"
+          value={minuteDraft}
+          onChange={(e) => setMinuteDraft(e.target.value)}
+          onKeyDown={(e) =>
+            e.key === 'Enter' &&
+            updateMinuteMutation.mutate({ eventId: event.id, minute: minuteDraft ? Number(minuteDraft) : null })
+          }
+          className="h-7 w-14 px-1 text-xs"
+        />
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 px-1.5 text-xs"
+          onClick={() =>
+            updateMinuteMutation.mutate({ eventId: event.id, minute: minuteDraft ? Number(minuteDraft) : null })
+          }
+        >
+          OK
+        </Button>
+      </span>
+    ) : (
+      <button
+        type="button"
+        onClick={() => {
+          setEditingMinuteEventId(event.id)
+          setMinuteDraft(event.minute != null ? String(event.minute) : '')
+        }}
+        className="text-muted-foreground hover:text-foreground border-b border-dashed text-xs"
+      >
+        {event.minute != null ? `${event.minute}'` : '+ minute'}
+      </button>
+    )
+  }
+
+  const playerChip = (player: (typeof eventPlayerPool)[number], onPick: () => void) => (
+    <button
+      key={player.id}
+      type="button"
+      onClick={onPick}
+      className="border-input hover:bg-accent flex items-center gap-1.5 rounded-full border bg-white py-1.5 pr-3 pl-1.5 text-sm font-medium"
+    >
+      <PlayerAvatar firstName={player.firstName} lastName={player.lastName} size="sm" />
+      {guestFullName(player.firstName, player.lastName)}
+      {player.isGuest && <span className="text-muted-foreground text-xs">(non inscrit)</span>}
+    </button>
+  )
+
+  function renderEventPanel() {
+    const scorer =
+      eventUserId === OTHER_SCORER ? eventScorerName.trim() : guestFullName(
+        eventPlayerPool.find((p) => p.id === eventUserId)?.firstName,
+        eventPlayerPool.find((p) => p.id === eventUserId)?.lastName,
+      )
+    const title =
+      eventType === 'GOAL'
+        ? eventFlowStep === 'scorer'
+          ? `⚽ But ${ourGoals.length + 1} — étape 1/3 : qui a marqué ?`
+          : eventFlowStep === 'assist'
+            ? `🎯 Étape 2/3 : qui a fait la passe à ${scorer} ?`
+            : 'Étape 3/3 : c’était un penalty ?'
+        : eventType === 'YELLOW_CARD'
+          ? '🟨 Carton jaune — quel joueur ?'
+          : eventType === 'RED_CARD'
+            ? '🟥 Carton rouge — quel joueur ?'
+            : 'Contre son camp — quel joueur de chez nous ?'
+    return (
+      <div className="border-club-blue/30 bg-club-blue/5 flex flex-col gap-3 rounded-xl border p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-club-blue-dark text-sm font-semibold">{title}</p>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              resetEventFlow()
+              setEventPanelOpen(false)
+            }}
+          >
+            Annuler
+          </Button>
+        </div>
+        {eventFlowStep === 'assist' ? (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => pickAssist(undefined)}
+              className="border-club-blue bg-club-blue/10 text-club-blue-dark rounded-full border px-3 py-1.5 text-sm font-medium"
+            >
+              Sans passe
+            </button>
+            {scorerPool.filter((p) => p.id !== eventUserId).map((p) => playerChip(p, () => pickAssist(p)))}
+          </div>
+        ) : eventFlowStep === 'goalType' ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => pickGoalType(undefined)}>
+              Non
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => pickGoalType('PENALTY')}>
+              Oui, penalty
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {scorerPool.map((p) =>
+              playerChip(p, () => {
+                pickScorer(p)
+                if (eventType !== 'GOAL') setEventPanelOpen(false)
+              }),
+            )}
+            {showOtherScorerInput ? (
+              <div className="flex items-center gap-1.5">
+                <Input
+                  autoFocus
+                  placeholder="Nom du joueur"
+                  aria-label="Nom du joueur non inscrit"
+                  value={eventScorerName}
+                  onChange={(e) => setEventScorerName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && confirmOtherScorer()}
+                  className="h-9 w-40"
+                />
+                <Button
+                  size="sm"
+                  disabled={!eventScorerName.trim()}
+                  onClick={() => {
+                    confirmOtherScorer()
+                    if (eventType !== 'GOAL') setEventPanelOpen(false)
+                  }}
+                >
+                  OK
+                </Button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowOtherScorerInput(true)}
+                className="text-muted-foreground hover:bg-accent rounded-full border border-dashed bg-white px-3 py-1.5 text-sm"
+              >
+                + Joueur non inscrit
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  function renderEventsStepCard() {
+    const goalRows = Array.from({ length: Math.max(ourScore, ourGoals.length) }, (_, i) => ourGoals[i] ?? null)
+    const goalPanel = eventPanelOpen && eventType === 'GOAL'
+    const otherPanel = eventPanelOpen && eventType !== 'GOAL'
     return (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ListChecks className="text-club-blue size-4" />
-            {editable ? 'Étape 3/3 — Événements' : 'Événements'}
+            Événements
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {editable && (
-            <div className="flex flex-col gap-3">
-              <div className="flex gap-2">
-                {EVENT_TYPE_BUTTONS.map(({ type, label }) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => selectEventType(type)}
-                    className={cn(
-                      'flex flex-1 flex-col items-center gap-1 rounded-xl border px-2 py-3 text-sm font-medium transition-colors',
-                      eventType === type
-                        ? type === 'GOAL'
-                          ? 'border-amber-600 bg-amber-50 text-amber-700'
-                          : type === 'YELLOW_CARD'
-                            ? 'border-yellow-500 bg-yellow-50 text-yellow-700'
-                            : 'border-red-600 bg-red-50 text-red-700'
-                        : 'border-input text-muted-foreground bg-transparent hover:bg-accent',
-                    )}
-                  >
-                    {type === 'OWN_GOAL' ? (
-                      <OwnGoalIcon />
-                    ) : (
-                      <span className="text-xl">
-                        {type === 'GOAL' ? '⚽' : type === 'YELLOW_CARD' ? '🟨' : '🟥'}
-                      </span>
-                    )}
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              {eventFlowStep === 'assist' ? (
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm font-medium">🅰️ Qui a fait la passe ? (optionnel)</p>
-                  <div className="flex flex-wrap gap-2">
-                    {eventPlayerPool
-                      .filter((p) => p.id !== eventUserId)
-                      .map((player) => (
-                        <button
-                          key={player.id}
-                          type="button"
-                          onClick={() => pickAssist(player)}
-                          className="border-input hover:bg-accent flex items-center gap-1.5 rounded-full border py-1.5 pr-3 pl-1.5 text-sm font-medium"
-                        >
-                          <PlayerAvatar firstName={player.firstName} lastName={player.lastName} size="sm" />
-                          {guestFullName(player.firstName, player.lastName)}
-                          {player.isGuest && <span className="text-muted-foreground text-xs">(non inscrit)</span>}
-                        </button>
-                      ))}
-                    <button
-                      type="button"
-                      onClick={() => pickAssist(undefined)}
-                      className="text-muted-foreground hover:bg-accent rounded-full border border-dashed px-3 py-1.5 text-sm"
-                    >
-                      Sans passe
-                    </button>
-                  </div>
-                </div>
-              ) : eventFlowStep === 'goalType' ? (
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm font-medium">C'était un penalty ?</p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => pickGoalType('PENALTY')}
-                      className="border-input hover:bg-accent rounded-full border px-3 py-1.5 text-sm font-medium"
-                    >
-                      Oui, penalty
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => pickGoalType(undefined)}
-                      className="border-input hover:bg-accent rounded-full border px-3 py-1.5 text-sm font-medium"
-                    >
-                      Non
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm font-medium">
-                    {eventType === 'GOAL'
-                      ? '⚽ Qui a marqué ?'
-                      : eventType === 'YELLOW_CARD'
-                        ? '🟨 Qui prend le carton ?'
-                        : eventType === 'RED_CARD'
-                          ? '🟥 Qui prend le carton ?'
-                          : '🔴 Qui a marqué contre son camp ?'}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {eventPlayerPool.map((player) => (
-                      <button
-                        key={player.id}
-                        type="button"
-                        onClick={() => pickScorer(player)}
-                        className="border-input hover:bg-accent flex items-center gap-1.5 rounded-full border py-1.5 pr-3 pl-1.5 text-sm font-medium"
-                      >
-                        <PlayerAvatar firstName={player.firstName} lastName={player.lastName} size="sm" />
-                        {player.firstName} {player.lastName}
-                        {player.isGuest && (
-                          <span className="text-muted-foreground text-xs">(non inscrit)</span>
-                        )}
-                      </button>
-                    ))}
-                    {showOtherScorerInput ? (
-                      <div className="flex items-center gap-1.5">
-                        <Input
-                          autoFocus
-                          placeholder="Nom du joueur"
-                          value={eventScorerName}
-                          onChange={(e) => setEventScorerName(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && confirmOtherScorer()}
-                          className="h-9 w-40"
-                        />
-                        <Button size="sm" disabled={!eventScorerName.trim()} onClick={confirmOtherScorer}>
-                          OK
-                        </Button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setShowOtherScorerInput(true)}
-                        className="text-muted-foreground hover:bg-accent rounded-full border border-dashed px-3 py-1.5 text-sm"
-                      >
-                        + Joueur non inscrit
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
+          <div
+            role="status"
+            className={cn(
+              'flex flex-col gap-0.5 rounded-xl px-3 py-2.5',
+              goalGap === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900',
+            )}
+          >
+            <div className="flex items-baseline justify-between gap-2 font-semibold">
+              <span>Buts saisis pour {CLUB_NAME}</span>
+              <span className="font-display text-2xl">
+                {ourGoals.length} / {ourScore}
+              </span>
             </div>
-          )}
+            <p className="text-sm">{goalCheckHint}</p>
+          </div>
 
           <div className="flex flex-col gap-2">
-            {eventsQuery.data?.map((event) => (
-              <div
-                key={event.id}
-                className="flex items-center justify-between rounded-md border px-3 py-2 text-sm"
-              >
-                <span>
-                  {editable ? (
-                    editingMinuteEventId === event.id ? (
-                      <span className="mr-1 inline-flex items-center gap-1">
-                        <Input
-                          autoFocus
-                          type="number"
-                          inputMode="numeric"
-                          min={0}
-                          max={130}
-                          value={minuteDraft}
-                          onChange={(e) => setMinuteDraft(e.target.value)}
-                          onKeyDown={(e) =>
-                            e.key === 'Enter' &&
-                            updateMinuteMutation.mutate({
-                              eventId: event.id,
-                              minute: minuteDraft ? Number(minuteDraft) : null,
-                            })
-                          }
-                          className="h-6 w-14 px-1 text-xs"
-                        />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-1.5 text-xs"
-                          onClick={() =>
-                            updateMinuteMutation.mutate({
-                              eventId: event.id,
-                              minute: minuteDraft ? Number(minuteDraft) : null,
-                            })
-                          }
-                        >
-                          OK
-                        </Button>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingMinuteEventId(event.id)
-                          setMinuteDraft(event.minute != null ? String(event.minute) : '')
-                        }}
-                        className="text-muted-foreground hover:text-foreground mr-1 border-b border-dashed text-xs"
-                      >
-                        {event.minute != null ? `${event.minute}'` : '+ minute'}
-                      </button>
-                    )
-                  ) : (
-                    event.minute != null && `${event.minute}' — `
+            <p className="font-display text-lg font-bold">Buts de {CLUB_NAME}</p>
+            {goalRows.map((event, i) =>
+              event ? (
+                <div
+                  key={event.id}
+                  className={cn(
+                    'flex items-center gap-3 rounded-xl px-3 py-2',
+                    i >= ourScore ? 'bg-amber-50' : 'bg-muted/60',
                   )}
-                  <strong>{EVENT_LABELS[event.type]}</strong> —{' '}
-                  {event.user ? `${event.user.firstName} ${event.user.lastName}` : event.scorerName}
-                  {event.goalType && <> ({GOAL_TYPE_LABELS[event.goalType]})</>}
-                  {(event.assistUser || event.assistName) && (
-                    <>
-                      {' '}
-                      (passe de{' '}
-                      {event.assistUser
-                        ? `${event.assistUser.firstName} ${event.assistUser.lastName}`
-                        : event.assistName}
-                      )
-                    </>
-                  )}
-                </span>
-                {editable && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => deleteEventMutation.mutate(event.id)}
+                >
+                  <span
+                    className={cn(
+                      'flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white',
+                      i >= ourScore ? 'bg-amber-600' : 'bg-club-blue',
+                    )}
                   >
+                    {i + 1}
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className="font-semibold">
+                      ⚽ {eventName(event)}
+                      {event.goalType === 'PENALTY' && <span className="text-muted-foreground text-xs font-normal"> (penalty)</span>}
+                    </span>
+                    <span className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+                      {i >= ourScore
+                        ? 'En trop par rapport au score'
+                        : event.assistUser || event.assistName
+                          ? `🎯 Passe : ${assistNameOf(event)}`
+                          : 'Sans passe décisive'}
+                      {minuteControl(event)}
+                    </span>
+                  </div>
+                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => deleteEventMutation.mutate(event.id)}>
                     Supprimer
                   </Button>
-                )}
-              </div>
-            ))}
-            {eventsQuery.data?.length === 0 && (
-              <p className="text-muted-foreground text-sm">Aucun événement enregistré.</p>
+                </div>
+              ) : (
+                <button
+                  key={`empty-${i}`}
+                  type="button"
+                  onClick={() => openEventPanel('GOAL')}
+                  className="flex min-h-12 items-center gap-3 rounded-xl border-2 border-dashed border-amber-400 bg-amber-50/60 px-3 py-2 text-left text-amber-900"
+                >
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-amber-400 text-xs font-bold">
+                    {i + 1}
+                  </span>
+                  <span className="text-sm font-semibold">⚽ But {i + 1} à saisir — touche pour choisir le buteur</span>
+                </button>
+              ),
+            )}
+            {goalRows.length === 0 && <p className="text-muted-foreground text-sm">Aucun but marqué.</p>}
+            {goalPanel && renderEventPanel()}
+            {!goalPanel && ourGoals.length >= ourScore && (
+              <Button variant="outline" size="sm" className="self-start" onClick={() => openEventPanel('GOAL')}>
+                + Ajouter un but
+              </Button>
             )}
           </div>
-          {editable && (
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setConfigStep('formation')}>
-                Précédent
-              </Button>
-              <Button
-                variant="outline"
-                disabled={confirmResultMutation.isPending}
-                onClick={() => confirmResultMutation.mutate()}
-              >
-                {confirmResultMutation.isPending ? 'Enregistrement...' : 'Terminer'}
-              </Button>
-            </div>
+
+          <div className="flex flex-col gap-2">
+            <p className="font-display text-lg font-bold">Cartons et contre son camp</p>
+            {otherEvents.map((event) => (
+              <div key={event.id} className="bg-muted/60 flex items-center gap-3 rounded-xl px-3 py-2">
+                <span className="flex w-6 justify-center text-lg" aria-hidden="true">
+                  {event.type === 'YELLOW_CARD' ? '🟨' : event.type === 'RED_CARD' ? '🟥' : <OwnGoalIcon size={18} />}
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-semibold">{eventName(event)}</span>
+                  <span className="text-muted-foreground flex items-center gap-2 text-xs">
+                    {event.type === 'GOAL' ? 'Contre son camp' : EVENT_LABELS[event.type]}
+                    {minuteControl(event)}
+                  </span>
+                </div>
+                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => deleteEventMutation.mutate(event.id)}>
+                  Supprimer
+                </Button>
+              </div>
+            ))}
+            {otherPanel ? (
+              renderEventPanel()
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => openEventPanel('YELLOW_CARD')}>
+                  + 🟨 Carton jaune
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => openEventPanel('RED_CARD')}>
+                  + 🟥 Carton rouge
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => openEventPanel('OWN_GOAL')}>
+                  + <OwnGoalIcon size={14} /> Contre son camp
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setConfigStep('lineup')}>
+              Précédent
+            </Button>
+            <Button onClick={() => setConfigStep('recap')}>Suivant : récap</Button>
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  // "Yann C. x2, Soulimane K." — one entry per player, with a count past one.
+  function tally(names: string[]): string {
+    const counts = new Map<string, number>()
+    for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1)
+    return [...counts].map(([n, k]) => (k > 1 ? `${n} x${k}` : n)).join(', ') || 'Aucun'
+  }
+
+  function renderRecapStepCard() {
+    const ownGoals = allEvents.filter((e) => e.type === 'GOAL' && e.goalType === 'OWN_GOAL')
+    const rows: { label: ReactNode; value: string }[] = [
+      { label: '⚽ Buteurs', value: tally(ourGoals.map(eventName)) },
+      { label: '🎯 Passeurs', value: tally(ourGoals.filter((e) => e.assistUser || e.assistName).map(assistNameOf)) },
+      { label: '🟨 Jaunes', value: tally(allEvents.filter((e) => e.type === 'YELLOW_CARD').map(eventName)) },
+      { label: '🟥 Rouges', value: tally(allEvents.filter((e) => e.type === 'RED_CARD').map(eventName)) },
+      ...(ownGoals.length > 0 ? [{ label: ownGoalLabel, value: tally(ownGoals.map(eventName)) }] : []),
+      {
+        label: 'Effectif',
+        value: `${filledSpots} titulaires, ${lineupValue.bench.length} remplaçants, ${lineupValue.spectators.length} spectateurs · ${FORMATIONS[formation]?.label ?? formation}`,
+      },
+    ]
+    const result = ourScore > (match!.homeAway === 'HOME' ? scoreAway : scoreHome) ? 'Victoire' : ourScore < (match!.homeAway === 'HOME' ? scoreAway : scoreHome) ? 'Défaite' : 'Match nul'
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ListChecks className="text-club-blue size-4" />
+            Récap
+          </CardTitle>
+          <CardDescription>
+            {result} · {match!.homeAway === 'HOME' ? `${CLUB_NAME} ${scoreHome} – ${scoreAway} ${match!.opponent}` : `${match!.opponent} ${scoreHome} – ${scoreAway} ${CLUB_NAME}`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {goalGap !== 0 && (
+            <p role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {goalCheckHint}
+            </p>
           )}
+          <dl className="flex flex-col divide-y">
+            {rows.map((r, i) => (
+              <div key={i} className="flex gap-3 py-2 text-sm">
+                <dt className="text-muted-foreground w-28 shrink-0">{r.label}</dt>
+                <dd className="font-medium">{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-muted-foreground text-sm">
+            En terminant, les joueurs pourront noter leurs coéquipiers et voter pour l’homme du match et le patron de la défense.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setConfigStep('events')}>
+              Précédent
+            </Button>
+            <Button disabled={confirmResultMutation.isPending} onClick={() => confirmResultMutation.mutate()}>
+              {confirmResultMutation.isPending ? 'Enregistrement...' : 'Terminer'}
+            </Button>
+          </div>
         </CardContent>
       </Card>
     )
@@ -2426,6 +2383,7 @@ export function MatchDetailPage() {
                           <span className="w-full truncate text-center text-xs font-semibold">
                             {entry.user?.firstName ?? entry.guestFirstName}
                           </span>
+                          <span className="text-muted-foreground min-h-4 text-[11px] leading-4">{statsLine(entry)}</span>
                         </button>
                       )
                     })}
@@ -2575,6 +2533,7 @@ export function MatchDetailPage() {
                           <span className="w-full truncate text-center text-xs font-semibold">
                             {entry.user?.firstName ?? entry.guestFirstName}
                           </span>
+                          <span className="text-muted-foreground min-h-4 text-[11px] leading-4">{statsLine(entry)}</span>
                         </button>
                       )
                     })}
@@ -2727,10 +2686,15 @@ export function MatchDetailPage() {
                           size="sm"
                         />
                       )}
-                      <span className="truncate">
-                        {entry.user
-                          ? `${entry.user.firstName} ${entry.user.lastName}`
-                          : guestFullName(entry.guestFirstName, entry.guestLastName)}
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate">
+                          {entry.user
+                            ? `${entry.user.firstName} ${entry.user.lastName}`
+                            : guestFullName(entry.guestFirstName, entry.guestLastName)}
+                        </span>
+                        {statsLine(entry) && (
+                          <span className="text-muted-foreground text-xs font-normal">{statsLine(entry)}</span>
+                        )}
                       </span>
                     </span>
 
@@ -2905,7 +2869,7 @@ export function MatchDetailPage() {
             {event.minute != null && (
               <span className="text-muted-foreground w-8 shrink-0 text-xs">{event.minute}'</span>
             )}
-            {event.type === 'GOAL' && event.goalType === 'OWN_GOAL' && <OwnGoalIcon size="sm" />}
+            {event.type === 'GOAL' && event.goalType === 'OWN_GOAL' && <OwnGoalIcon size={14} />}
             {event.type === 'GOAL' && event.goalType !== 'OWN_GOAL' && <span>⚽</span>}
             {event.type === 'YELLOW_CARD' && <span>🟨</span>}
             {event.type === 'RED_CARD' && <span>🟥</span>}
@@ -3085,7 +3049,7 @@ export function MatchDetailPage() {
       node: motmCard,
       heading: 'Homme du match',
       title: 'Vote obligatoire',
-      description: "Avant de voir le résumé du match, vote pour l'homme du match.",
+      description: 'Touche un joueur : ses stats du match sont sous son nom. Ton vote est définitif.',
     },
     ...(defenseBossApplies
       ? [
@@ -3094,7 +3058,7 @@ export function MatchDetailPage() {
             node: defenseBossCard,
             heading: 'Patron de la défense',
             title: 'Vote obligatoire',
-            description: 'Avant de voir le résumé du match, vote pour le patron de la défense.',
+            description: 'Gardien et défenseurs seulement. Ton vote est définitif.',
           },
         ]
       : []),
@@ -3103,7 +3067,7 @@ export function MatchDetailPage() {
       node: ratingsCard,
       heading: 'Note tes coéquipiers',
       title: 'Notes obligatoires',
-      description: 'Avant de voir le résumé du match, note tes coéquipiers.',
+      description: 'Leurs stats du match sont rappelées sous chaque nom.',
     },
   ]
   const activeStepIndex = voteSteps.findIndex((s) => s.needed)
@@ -3117,7 +3081,78 @@ export function MatchDetailPage() {
         onInteractOutside={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => e.preventDefault()}
       >
-        {activeStep && (
+        {activeStep && !voteSummarySeen && (
+          <>
+            <DialogHeader className="gap-3">
+              <span className="bg-club-gold text-club-blue-dark self-start rounded-full px-3 py-1 text-xs font-extrabold tracking-wide uppercase">
+                Le match en bref
+              </span>
+              <DialogTitle className="font-display text-2xl font-extrabold uppercase italic">
+                {match.homeAway === 'HOME'
+                  ? `${CLUB_NAME} ${match.scoreHome ?? 0} – ${match.scoreAway ?? 0} ${match.opponent}`
+                  : `${match.opponent} ${match.scoreHome ?? 0} – ${match.scoreAway ?? 0} ${CLUB_NAME}`}
+              </DialogTitle>
+              <DialogDescription>
+                Petit rappel avant de voter : l'homme du match{defenseBossApplies ? ', le patron de la défense' : ''} puis tes notes.
+              </DialogDescription>
+            </DialogHeader>
+            <dl className="flex flex-col divide-y text-sm">
+              {[
+                { label: '⚽ Buteurs', value: tally(ourGoals.map(eventName)) },
+                { label: '🎯 Passeurs', value: tally(ourGoals.filter((e) => e.assistUser || e.assistName).map(assistNameOf)) },
+                { label: '🟨 Jaunes', value: tally(allEvents.filter((e) => e.type === 'YELLOW_CARD').map(eventName)) },
+                { label: '🟥 Rouges', value: tally(allEvents.filter((e) => e.type === 'RED_CARD').map(eventName)) },
+                ...(allEvents.some((e) => e.type === 'GOAL' && e.goalType === 'OWN_GOAL')
+                  ? [
+                      {
+                        label: ownGoalLabel,
+                        value: tally(allEvents.filter((e) => e.type === 'GOAL' && e.goalType === 'OWN_GOAL').map(eventName)),
+                      },
+                    ]
+                  : []),
+              ].map((r, i) => (
+                <div key={i} className="flex gap-3 py-2">
+                  <dt className="text-muted-foreground w-24 shrink-0">{r.label}</dt>
+                  <dd className="font-medium">{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex flex-col gap-1 text-sm">
+              <p className="font-semibold">Qui a joué</p>
+              {(
+                [
+                  ['Gardien', 'GOALKEEPER'],
+                  ['Défense', 'DEFENDER'],
+                  ['Milieu', 'MIDFIELDER'],
+                  ['Attaque', 'FORWARD'],
+                ] as const
+              ).map(([label, position]) => {
+                const names = (compositionQuery.data ?? [])
+                  .filter((e) => e.isStarter && e.position === position)
+                  .map((e) => e.user?.firstName ?? e.guestFirstName ?? '')
+                return names.length > 0 ? (
+                  <p key={label}>
+                    <span className="text-muted-foreground inline-block w-24">{label}</span>
+                    {names.join(', ')}
+                  </p>
+                ) : null
+              })}
+              {(() => {
+                const subs = (compositionQuery.data ?? [])
+                  .filter((e) => !e.isStarter && !e.isSpectator)
+                  .map((e) => e.user?.firstName ?? e.guestFirstName ?? '')
+                return subs.length > 0 ? (
+                  <p>
+                    <span className="text-muted-foreground inline-block w-24">Remplaçants</span>
+                    {subs.join(', ')}
+                  </p>
+                ) : null
+              })()}
+            </div>
+            <Button onClick={() => setVoteSummarySeen(true)}>Commencer le vote</Button>
+          </>
+        )}
+        {activeStep && voteSummarySeen && (
           <>
             <DialogHeader className="gap-3">
               <div className="flex items-center justify-between gap-2">
@@ -3149,8 +3184,10 @@ export function MatchDetailPage() {
             {/* motmCard/defenseBossCard/ratingsCard are plain <Card>s so they read well
                 stacked in the Résumé tab — but reused as-is here they stacked a second
                 bordered/shadowed box inside the dialog's own frame. Strip that chrome only
-                in this context rather than forking each card into a "bare" variant. */}
-            <div className="[&_[data-slot=card]]:gap-4 [&_[data-slot=card]]:border-none [&_[data-slot=card]]:bg-transparent [&_[data-slot=card]]:p-0 [&_[data-slot=card]]:shadow-none [&_[data-slot=card-content]]:px-0 [&_[data-slot=card-header]]:px-0">
+                in this context rather than forking each card into a "bare" variant.
+                The rating legend sticks to the dialog's very top edge (-top-6 = the dialog's
+                p-6), else the list scrolled visibly through the padding above it. */}
+            <div className="[&_[data-rating-legend]]:-top-6 [&_[data-slot=card]]:gap-4 [&_[data-slot=card]]:border-none [&_[data-slot=card]]:bg-transparent [&_[data-slot=card]]:p-0 [&_[data-slot=card]]:shadow-none [&_[data-slot=card-content]]:px-0 [&_[data-slot=card-header]]:px-0">
               {activeStep.node}
             </div>
           </>
@@ -3175,7 +3212,7 @@ export function MatchDetailPage() {
             // Resume where it's actually useful instead of forcing a walk back through
             // steps already done — composition already saved almost always means "I came
             // back to finish the events step", not "let me redo who was present".
-            setConfigStep(hasComposition ? 'events' : 'presence')
+            setConfigStep(hasComposition ? 'events' : 'score')
           }}
         >
           {configOpen ? 'Fermer la configuration' : 'Configurer le match'}
@@ -3184,44 +3221,35 @@ export function MatchDetailPage() {
 
       {isCoach && matchTimeHasPassed && configOpen ? (
         <div className="flex flex-col gap-8">
+          <div className="grid grid-cols-4 gap-1 text-sm" role="tablist" aria-label="Étape de configuration">
+            {(
+              [
+                ['score', 'Score'],
+                ['lineup', 'Compo'],
+                ['events', 'Événements'],
+                ['recap', 'Récap'],
+              ] as const
+            ).map(([step, label], index) => (
+              <button
+                key={step}
+                type="button"
+                role="tab"
+                aria-selected={configStep === step}
+                onClick={() => setConfigStep(step)}
+                className={cn(
+                  'rounded-md px-1 py-1.5 text-xs font-medium transition-colors sm:text-sm',
+                  configStep === step ? 'bg-club-blue text-white' : 'text-muted-foreground hover:bg-muted',
+                )}
+              >
+                {index + 1}. {label}
+              </button>
+            ))}
+          </div>
           {scoreCard}
-          {presenceCard}
-          {/* Once a composition is saved, every step already reflects it (selectedPlayers/
-              formation/slotOrder are seeded from compositionQuery.data on load, further up) —
-              so jumping straight to any step, to add a late spectator or tweak the XI, never
-              means redoing it. Only the very first time through (nothing saved yet) does the
-              wizard force the linear Suivant/Suivant walk, since there's nothing to jump back
-              to. */}
-          {hasComposition && (
-            <div className="flex gap-1 text-sm" role="tablist" aria-label="Étape de configuration">
-              {(
-                [
-                  ['presence', '1. Présence'],
-                  ['formation', '2. Composition'],
-                  ['events', '3. Événements'],
-                ] as const
-              ).map(([step, label]) => (
-                <button
-                  key={step}
-                  type="button"
-                  role="tab"
-                  aria-selected={configStep === step}
-                  onClick={() => setConfigStep(step)}
-                  className={cn(
-                    'rounded-md px-3 py-1.5 font-medium transition-colors',
-                    configStep === step
-                      ? 'bg-club-blue text-white'
-                      : 'text-muted-foreground hover:bg-muted',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          {configStep === 'presence' && renderPresenceStepCard()}
-          {configStep === 'formation' && renderFormationStepCard()}
-          {configStep === 'events' && renderEventsCard(true)}
+          {configStep === 'score' && renderScoreStepCard()}
+          {configStep === 'lineup' && renderLineupStepCard()}
+          {configStep === 'events' && renderEventsStepCard()}
+          {configStep === 'recap' && renderRecapStepCard()}
         </div>
       ) : votesTabApplies ? (
         <div className="flex flex-col gap-8">

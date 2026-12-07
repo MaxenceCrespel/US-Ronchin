@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BallIcon, BootIcon, YellowCardIcon, RedCardIcon } from './match-icons'
+import { BallIcon, BootIcon, OwnGoalIcon, YellowCardIcon, RedCardIcon } from './match-icons'
 import { ratingColor, ratingLabel } from './rating-color'
 import { initialsOf, toDisplayCase } from './name-format'
 
@@ -208,7 +208,7 @@ export function PostMatchPitchView({ players }: { players: PitchPlayer[] }) {
                         )}
                       </div>
                     )}
-                    {p.ownGoals > 0 && <BallIcon size={17} fill="#EF4444" />}
+                    {p.ownGoals > 0 && <OwnGoalIcon size={17} />}
                     {p.assists > 0 && <BootIcon size={17} />}
                   </div>
                 )}
