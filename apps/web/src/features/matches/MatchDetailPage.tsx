@@ -1541,29 +1541,38 @@ export function MatchDetailPage() {
   // has a composition — its players with an account, in the same spots.
   async function copyLastComposition() {
     setCopyLastNotice(null)
-    const matches = await queryClient.fetchQuery({ queryKey: ['matches'], queryFn: fetchMatches })
-    const previous = matches
-      .filter((m) => m.id !== matchId && m.status === 'PLAYED' && m.date <= match!.date)
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 5)
-    for (const m of previous) {
-      const entries = (
-        await queryClient.fetchQuery({ queryKey: ['composition', m.id], queryFn: () => fetchComposition(m.id) })
-      ).filter((e) => e.userId)
-      if (entries.length === 0) continue
-      const restored = slotsFromSaved(
-        entries.filter((e) => e.isStarter).map((e) => ({ key: e.userId as string, x: e.formationX, y: e.formationY })),
-      )
-      setFormation(restored.formation)
-      applyLineup({
-        slots: restored.slots,
-        bench: entries.filter((e) => !e.isStarter && !e.isSpectator).map((e) => e.userId as string),
-        spectators: entries.filter((e) => e.isSpectator).map((e) => e.userId as string),
-      })
-      setCopyLastNotice(`Compo reprise du match contre ${m.opponent} — ajuste ce qui a changé.`)
-      return
+    // Strictly before this match: an earlier day, or the same day with an earlier kick-off
+    // (two matches the same day, a tournament) — never one played after it.
+    const kickOff = (m: { kickOffTime: string | null }) => m.kickOffTime ?? ''
+    const isBefore = (m: { date: string; kickOffTime: string | null }) =>
+      m.date < match!.date || (m.date === match!.date && kickOff(m) < kickOff(match!))
+    try {
+      const matches = await queryClient.fetchQuery({ queryKey: ['matches'], queryFn: fetchMatches })
+      const previous = matches
+        .filter((m) => m.id !== matchId && m.status === 'PLAYED' && isBefore(m))
+        .sort((a, b) => b.date.localeCompare(a.date) || kickOff(b).localeCompare(kickOff(a)))
+        .slice(0, 5)
+      for (const m of previous) {
+        const entries = (
+          await queryClient.fetchQuery({ queryKey: ['composition', m.id], queryFn: () => fetchComposition(m.id) })
+        ).filter((e) => e.userId)
+        if (entries.length === 0) continue
+        const restored = slotsFromSaved(
+          entries.filter((e) => e.isStarter).map((e) => ({ key: e.userId as string, x: e.formationX, y: e.formationY })),
+        )
+        setFormation(restored.formation)
+        applyLineup({
+          slots: restored.slots,
+          bench: entries.filter((e) => !e.isStarter && !e.isSpectator).map((e) => e.userId as string),
+          spectators: entries.filter((e) => e.isSpectator).map((e) => e.userId as string),
+        })
+        setCopyLastNotice(`Compo reprise du match contre ${m.opponent} — ajuste ce qui a changé.`)
+        return
+      }
+      setCopyLastNotice('Aucune compo trouvée sur les derniers matchs.')
+    } catch {
+      setCopyLastNotice('Impossible de récupérer la compo du dernier match. Réessaie.')
     }
-    setCopyLastNotice('Aucune compo trouvée sur les derniers matchs.')
   }
 
   function renderLineupStepCard() {

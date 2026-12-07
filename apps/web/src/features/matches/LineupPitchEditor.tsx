@@ -94,8 +94,10 @@ export function LineupPitchEditor({
   const [drag, setDrag] = useState<Drag | null>(null)
   const pitchRef = useRef<HTMLDivElement>(null)
   const benchRef = useRef<HTMLDivElement>(null)
-  // A drag ends with a click on the dragged button — this swallows it so it doesn't also open the picker.
-  const justDragged = useRef(false)
+  // A drag ends with a click on the dragged button — this swallows it so it doesn't also open
+  // the picker. A time, not a flag: when no click follows (released elsewhere, button re-rendered
+  // away), a flag would stay up and eat the coach's next real tap.
+  const draggedAt = useRef(0)
 
   const byKey = new Map(candidates.map((c) => [c.key, c]))
   const nameOf = (key: string) => {
@@ -191,7 +193,7 @@ export function LineupPitchEditor({
     setDrag(null)
     // A press that didn't move is a tap: the button's own onClick handles it (keyboard too).
     if (!d.moved) return
-    justDragged.current = true
+    draggedAt.current = Date.now()
     const inside = (el: HTMLElement | null) => {
       const r = el?.getBoundingClientRect()
       return !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
@@ -224,8 +226,8 @@ export function LineupPitchEditor({
   const dragHandlers = { onPointerMove: moveDrag, onPointerUp: endDrag, onPointerCancel: () => setDrag(null) }
   function afterDrag(action: () => void) {
     return () => {
-      if (justDragged.current) {
-        justDragged.current = false
+      if (Date.now() - draggedAt.current < 400) {
+        draggedAt.current = 0
         return
       }
       action()

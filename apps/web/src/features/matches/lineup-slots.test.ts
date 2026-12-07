@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_FORMATION, FORMATIONS } from './formations'
 import { formationSlots, lineForCode, reflowSlots, slotsFromOrder, slotsFromSaved } from './lineup-slots'
 
 describe('lineup slots', () => {
@@ -56,5 +57,55 @@ describe('lineup slots', () => {
 
     const to541 = reflowSlots('4-4-2 à plat', slots, '5-3-2')
     expect(to541.slots.filter(Boolean)).toHaveLength(11)
+  })
+
+  it('never moves a field player into the goal, nor the goalkeeper out of it', () => {
+    const keys = Object.keys(FORMATIONS)
+    for (const from of keys) {
+      for (const to of keys) {
+        const field = formationSlots(from).map((_, i) => (i === 0 ? null : `p${i}`))
+        expect(reflowSlots(from, field, to).slots[0]).toBeNull()
+        const full = formationSlots(from).map((_, i) => (i === 0 ? 'gk' : `p${i}`))
+        expect(reflowSlots(from, full, to).slots[0]).toBe('gk')
+      }
+    }
+  })
+
+  it('loses nobody and duplicates nobody, whatever the formation change', () => {
+    const keys = Object.keys(FORMATIONS)
+    for (const from of keys) {
+      for (const to of keys) {
+        // A partly filled team: every other spot taken.
+        const slots = formationSlots(from).map((_, i) => (i % 2 === 0 ? `p${i}` : null))
+        const before = slots.filter(Boolean).sort()
+        const { slots: next, overflow } = reflowSlots(from, slots, to)
+        const after = [...next.filter((k): k is string => !!k), ...overflow].sort()
+        expect(after).toEqual(before)
+      }
+    }
+  })
+
+  it('a midfielder with no midfield spot left takes a free spot on another line before the bench', () => {
+    // 3-5-2 → 4-4-2: one midfielder too many, one defender spot more.
+    const slots = formationSlots('3-5-2').map((_, i) => `p${i}`)
+    const { slots: next, overflow } = reflowSlots('3-5-2', slots, '4-4-2 à plat')
+    expect(overflow).toEqual([])
+    expect(next.filter(Boolean)).toHaveLength(11)
+  })
+
+  it('matches a saved spot within half a point, not beyond', () => {
+    const spots = formationSlots('4-3-3')
+    const near = spots.map((s, i) => ({ key: `p${i}`, x: s.x + 0.49, y: s.y - 0.49 }))
+    expect(slotsFromSaved(near)).toMatchObject({ formation: '4-3-3' })
+    expect(slotsFromSaved(near).slots).toEqual(spots.map((_, i) => `p${i}`))
+    // Half a point off: no longer the fixed spots, so the row-size guess takes over.
+    const off = spots.map((s, i) => ({ key: `p${i}`, x: s.x + 0.5, y: s.y }))
+    expect(slotsFromSaved(off).slots.filter(Boolean)).toHaveLength(11)
+  })
+
+  it('an empty composition gives the default formation with every spot empty', () => {
+    const { formation, slots } = slotsFromSaved([])
+    expect(formation).toBe(DEFAULT_FORMATION)
+    expect(slots.every((k) => k === null)).toBe(true)
   })
 })

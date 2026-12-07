@@ -248,6 +248,15 @@ describe('match wizard (coach, composition already saved → events step)', () =
     expect(fakeApi.called('PATCH', /\/matches\/[^/]+$/)).toHaveLength(0)
   })
 
+  it('says so when the last compo cannot be fetched, instead of doing nothing', async () => {
+    const user = await openWizard()
+    await user.click(screen.getByRole('tab', { name: /^2\. Compo/ }))
+    fakeApi.on('GET', /\/matches$/, { message: 'Erreur serveur' }, 500)
+    await user.click(screen.getByRole('button', { name: 'Reprendre la compo du dernier match' }))
+    await settle()
+    expect(screen.getByText('Impossible de récupérer la compo du dernier match. Réessaie.')).toBeInTheDocument()
+  })
+
   it('the match can be edited from any step', async () => {
     const user = await openWizard()
     await user.click(screen.getByRole('button', { name: 'Modifier le match' }))
