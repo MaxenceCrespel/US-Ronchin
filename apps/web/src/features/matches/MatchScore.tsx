@@ -78,6 +78,7 @@ export function ScoreEditor({
   onSave,
   saving,
   saved,
+  onNext,
 }: {
   match: Pick<Match, 'homeAway' | 'opponent' | 'homeLogo' | 'awayLogo'>
   scoreHome: number
@@ -87,6 +88,9 @@ export function ScoreEditor({
   saving: boolean
   /** The values on screen are exactly what's stored. */
   saved: boolean
+  /** In the match setup wizard: the stored score's button moves on to the next step instead
+   * of sitting there disabled (saving a new score moves on by itself, see the caller). */
+  onNext?: () => void
 }) {
   const { left, right } = sides(match)
   const value = (s: typeof left) => (match.homeAway === 'HOME') === s.isUs ? scoreHome : scoreAway
@@ -174,7 +178,11 @@ export function ScoreEditor({
       <span role="status" className="sr-only">
         {saved ? 'Score enregistré' : ''}
       </span>
-      {saved ? (
+      {saved && onNext ? (
+        <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-700" onClick={onNext}>
+          <Check className="size-4" /> Score enregistré · Continuer
+        </Button>
+      ) : saved ? (
         <Button
           disabled
           className="w-full bg-emerald-600 text-white disabled:opacity-100"

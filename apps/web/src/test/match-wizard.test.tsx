@@ -21,6 +21,14 @@ async function openWizard() {
   return user
 }
 
+// The score is full (5 goals for 5): one more goal to enter means raising the score first.
+async function addGoalSlot(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('tab', { name: /^1\. Score/ }))
+  await user.click(screen.getByRole('button', { name: 'Ajouter un but à US Ronchin' }))
+  await user.click(screen.getByRole('tab', { name: /^3\. Événements/ }))
+  await user.click(screen.getByRole('button', { name: /But 6 à saisir/ }))
+}
+
 const posted = () => fakeApi.called('POST', /\/matches\/.+\/events$/)
 const savedEntries = () =>
   (fakeApi.called('POST', /composition$/)[0].data as {
@@ -32,31 +40,40 @@ describe('match wizard (coach, composition already saved → events step)', () =
     await openWizard()
     expect(screen.getByText('Buts saisis pour US Ronchin')).toBeInTheDocument()
     expect(document.body.textContent).toContain('5 / 5')
-    expect(document.body.textContent).toContain('Le compte est bon')
+    expect(document.body.textContent).not.toContain('Il manque')
     expect(document.body.textContent).toContain('⚽ First11 Last11')
     expect(document.body.textContent).toContain('🎯 Passe : First10 Last10')
     expect(document.body.textContent).toContain('⚽ First14 Last14 (penalty)')
     expect(document.body.textContent).toContain('First6 Last6')
   })
 
-  it('records a goal in three announced steps: scorer, assist, penalty', async () => {
+  it('records a goal in two announced steps: scorer, then the assist', async () => {
     const user = await openWizard()
-    await user.click(screen.getByRole('button', { name: '+ Ajouter un but' }))
-    expect(document.body.textContent).toContain('⚽ But 6 — étape 1/3 : qui a marqué ?')
+    await addGoalSlot(user)
+    expect(document.body.textContent).toContain('⚽ But 6 — étape 1/2 : qui a marqué ?')
     await user.click(byText(/First3 Last3/))
-    expect(document.body.textContent).toContain('🎯 Étape 2/3 : qui a fait la passe à First3 Last3 ?')
+    expect(document.body.textContent).toContain('🎯 Étape 2/2 : qui a fait la passe à First3 Last3 ?')
     await user.click(byText(/First4 Last4/))
-    await user.click(byText(/Oui, penalty/))
+    await waitFor(() => expect(posted()).toHaveLength(1))
+    expect(posted()[0].data).toMatchObject({ type: 'GOAL' })
+    expect(posted()[0].data).not.toHaveProperty('goalType')
+  })
+
+  it('a penalty is picked in place of the assist, never with one', async () => {
+    const user = await openWizard()
+    await addGoalSlot(user)
+    await user.click(byText(/First3 Last3/))
+    await user.click(byText(/Penalty/))
     await waitFor(() => expect(posted()).toHaveLength(1))
     expect(posted()[0].data).toMatchObject({ type: 'GOAL', goalType: 'PENALTY' })
+    expect(posted()[0].data).not.toHaveProperty('assistUserId')
   })
 
   it('lets the coach credit the assist to someone without an account', async () => {
     const user = await openWizard()
-    await user.click(screen.getByRole('button', { name: '+ Ajouter un but' }))
+    await addGoalSlot(user)
     await user.click(byText(/First3 Last3/))
     await user.click(byText(/Guest.*non inscrit/))
-    await user.click(byText(/^Non$/))
     await waitFor(() => expect(posted()).toHaveLength(1))
     expect(posted()[0].data).toMatchObject({ type: 'GOAL', assistName: expect.stringContaining('Guest') })
     expect(posted()[0].data).not.toHaveProperty('assistUserId')
@@ -64,22 +81,29 @@ describe('match wizard (coach, composition already saved → events step)', () =
 
   it('records a goal without an assist', async () => {
     const user = await openWizard()
-    await user.click(screen.getByRole('button', { name: '+ Ajouter un but' }))
+    await addGoalSlot(user)
     await user.click(byText(/First3 Last3/))
     await user.click(byText(/Sans passe/))
-    await user.click(byText(/^Non$/))
     await waitFor(() => expect(posted()).toHaveLength(1))
+    expect(posted()[0].data).not.toHaveProperty('goalType')
+  })
+
+  it('no goal can be added once the score is reached', async () => {
+    await openWizard()
+    expect(document.body.textContent).toContain('5 / 5')
+    expect(screen.queryByRole('button', { name: /Ajouter un but$/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /à saisir/ })).toBeNull()
   })
 
   it('shows the goals still to enter when the score is higher than what was entered', async () => {
     const user = await openWizard()
-    await user.click(screen.getByRole('tab', { name: '1. Score' }))
+    await user.click(screen.getByRole('tab', { name: /^1\. Score/ }))
     await user.click(screen.getByRole('button', { name: 'Ajouter un but à US Ronchin' }))
-    await user.click(screen.getByRole('tab', { name: '3. Événements' }))
+    await user.click(screen.getByRole('tab', { name: /^3\. Événements/ }))
     expect(document.body.textContent).toContain('5 / 6')
-    expect(document.body.textContent).toContain('Il manque 1 but par rapport au score de 6')
+    expect(document.body.textContent).toContain('Il manque 1 but')
     await user.click(screen.getByRole('button', { name: /But 6 à saisir/ }))
-    expect(document.body.textContent).toContain('étape 1/3 : qui a marqué ?')
+    expect(document.body.textContent).toContain('étape 1/2 : qui a marqué ?')
   })
 
   it('records a yellow card and a red card', async () => {
@@ -165,7 +189,7 @@ describe('match wizard (coach, composition already saved → events step)', () =
 
   it('the recap counts goals per player, and finishing sends the confirmation', async () => {
     const user = await openWizard()
-    await user.click(screen.getByRole('tab', { name: '4. Récap' }))
+    await user.click(screen.getByRole('tab', { name: /^4\. Récap/ }))
     expect(document.body.textContent).toContain('First11 Last11 x4, First14 Last14')
     expect(document.body.textContent).toContain('First10 Last10 x3')
     await user.click(screen.getByRole('button', { name: 'Terminer' }))
@@ -175,14 +199,24 @@ describe('match wizard (coach, composition already saved → events step)', () =
 
   it('the score comes first and can be adjusted and saved again', async () => {
     const user = await openWizard()
-    await user.click(screen.getByRole('tab', { name: '1. Score' }))
+    await user.click(screen.getByRole('tab', { name: /^1\. Score/ }))
     await user.click(screen.getByRole('button', { name: 'Ajouter un but à US Ronchin' }))
     await user.click(screen.getByRole('button', { name: 'Retirer un but à Opponent 0' }).closest('div')!.querySelector('button[aria-label^="Ajouter"]')!)
-    await user.click(screen.getByRole('button', { name: 'Suivant : présence et compo' }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer le score' }))
     await waitFor(() => expect(fakeApi.called('PATCH', /\/matches\/[^/]+$/).length).toBeGreaterThan(0))
     expect(fakeApi.called('PATCH', /matches/)[0].data).toMatchObject({ scoreHome: 6, scoreAway: 1, status: 'PLAYED' })
     await settle()
     expect(screen.getByText('Présence et composition')).toBeInTheDocument()
+  })
+
+  it('a score already saved moves on to the compo from its own button, and the stepper marks the done steps', async () => {
+    const user = await openWizard()
+    expect(screen.getByRole('tab', { name: '1. Score (fait)' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /^3\. Événements/ })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('tab', { name: /^1\. Score/ }))
+    await user.click(screen.getByRole('button', { name: /Score enregistré · Continuer/ }))
+    expect(screen.getByText('Présence et composition')).toBeInTheDocument()
+    expect(fakeApi.called('PATCH', /\/matches\/[^/]+$/)).toHaveLength(0)
   })
 
   it('the match can be edited from any step', async () => {

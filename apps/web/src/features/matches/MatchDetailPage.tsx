@@ -8,6 +8,7 @@ import { fr } from 'date-fns/locale'
 import {
   ArrowLeftRight,
   CalendarCheck,
+  Check,
   Crown,
   Eye,
   Link2,
@@ -734,7 +735,7 @@ export function MatchDetailPage() {
   // list itself, see the minute-editing state further down). A goal walks through two more
   // quick, skippable taps (passeur, type de but) instead of asking for everything at once.
   const [eventType, setEventType] = useState<EventFlowType>('GOAL')
-  const [eventFlowStep, setEventFlowStep] = useState<'scorer' | 'assist' | 'goalType'>('scorer')
+  const [eventFlowStep, setEventFlowStep] = useState<'scorer' | 'assist'>('scorer')
   const [eventUserId, setEventUserId] = useState('')
   const [eventScorerName, setEventScorerName] = useState('')
   const [showOtherScorerInput, setShowOtherScorerInput] = useState(false)
@@ -788,16 +789,6 @@ export function MatchDetailPage() {
     )
   }
 
-  // Stashed between the assist and goalType flow steps — both need the same scorer identity,
-  // and neither can rely on the eventUserId/eventScorerName state alone once OTHER_SCORER text
-  // input has already been cleared for the next entry.
-  const pendingGoalScorerRef = useRef<{
-    userId?: string
-    scorerName?: string
-    assistUserId?: string
-    assistName?: string
-  } | null>(null)
-
   function pickScorer(pool: { id: string; firstName: string; lastName: string; isGuest: boolean }) {
     const userId = pool.isGuest ? undefined : pool.id
     const scorerName = pool.isGuest ? `${pool.firstName} ${pool.lastName}`.trim() : undefined
@@ -832,7 +823,11 @@ export function MatchDetailPage() {
     addEventMutation.mutate({ type: effectiveType, scorerName: name })
   }
 
-  function pickAssist(assist?: { id: string; firstName: string; lastName: string; isGuest: boolean }) {
+  // Second and last tap of a goal: who passed, no pass, or a penalty (which never has one).
+  function pickAssist(
+    assist?: { id: string; firstName: string; lastName: string; isGuest: boolean },
+    goalType?: GoalType,
+  ) {
     const assistUserId = assist && !assist.isGuest ? assist.id : undefined
     const assistName = assist?.isGuest ? guestFullName(assist.firstName, assist.lastName) : undefined
     const selected = eventPlayerPool.find((p) => p.id === eventUserId)
@@ -843,14 +838,7 @@ export function MatchDetailPage() {
         : selected?.isGuest
           ? `${selected.firstName} ${selected.lastName}`.trim()
           : undefined
-    pendingGoalScorerRef.current = { userId, scorerName, assistUserId, assistName }
-    setEventFlowStep('goalType')
-  }
-
-  function pickGoalType(goalType?: GoalType) {
-    const pending = pendingGoalScorerRef.current
-    if (!pending) return
-    addEventMutation.mutate({ type: 'GOAL', ...pending, goalType })
+    addEventMutation.mutate({ type: 'GOAL', userId, scorerName, assistUserId, assistName, goalType })
   }
 
   const deleteEventMutation = useMutation({
@@ -1305,7 +1293,15 @@ export function MatchDetailPage() {
                 setScoreHome(next.scoreHome)
                 setScoreAway(next.scoreAway)
               }}
-              onSave={() => scoreMutation.mutate()}
+              onSave={() =>
+                scoreMutation.mutate(undefined, {
+                  // In the wizard, saving the score is the step's action: straight on to the compo.
+                  onSuccess: () => {
+                    if (configOpen) setConfigStep('lineup')
+                  },
+                })
+              }
+              onNext={configOpen ? () => setConfigStep('lineup') : undefined}
               saving={scoreMutation.isPending}
               saved={
                 match.status === 'PLAYED' &&
@@ -1490,32 +1486,14 @@ export function MatchDetailPage() {
   // Our side of the score, whichever of home/away we were — what the goals entered in the
   // events step are checked against.
   const ourScore = match.homeAway === 'HOME' ? scoreHome : scoreAway
-  const scoreSaved =
-    match.status === 'PLAYED' && match.scoreHome === scoreHome && match.scoreAway === scoreAway
 
   function renderScoreStepCard() {
     return (
-      <div className="flex flex-col gap-3">
-        <p className="text-muted-foreground text-sm">
-          Commence par le score final, au-dessus : les buts saisis plus loin y seront comparés.
+      scoreMutation.isError && (
+        <p role="alert" className="text-destructive text-sm">
+          Échec de l'enregistrement du score. Réessaie.
         </p>
-        {scoreMutation.isError && (
-          <p role="alert" className="text-destructive text-sm">
-            Échec de l'enregistrement du score. Réessaie.
-          </p>
-        )}
-        <Button
-          className="self-start"
-          disabled={scoreMutation.isPending}
-          onClick={() =>
-            scoreSaved
-              ? setConfigStep('lineup')
-              : scoreMutation.mutate(undefined, { onSuccess: () => setConfigStep('lineup') })
-          }
-        >
-          {scoreMutation.isPending ? 'Enregistrement...' : 'Suivant : présence et compo'}
-        </Button>
-      </div>
+      )
     )
   }
 
@@ -1586,7 +1564,6 @@ export function MatchDetailPage() {
             <Users className="text-club-blue size-4" />
             Présence et composition
           </CardTitle>
-          <CardDescription>Qui a joué où, les remplaçants et les spectateurs.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <LineupPitchEditor
@@ -1898,10 +1875,10 @@ export function MatchDetailPage() {
   const goalGap = ourScore - ourGoals.length
   const goalCheckHint =
     goalGap === 0
-      ? 'Le compte est bon : autant de buts saisis que dans le score.'
+      ? ''
       : goalGap > 0
-        ? `Il manque ${goalGap} but${goalGap > 1 ? 's' : ''} par rapport au score de ${ourScore}. Ajoute-les, ou corrige le score.`
-        : `${-goalGap} but${goalGap < -1 ? 's' : ''} de trop par rapport au score de ${ourScore}. Supprime-en, ou corrige le score.`
+        ? `Il manque ${goalGap} but${goalGap > 1 ? 's' : ''}`
+        : `${-goalGap} but${goalGap < -1 ? 's' : ''} de trop`
 
   // Scorer picker: forwards first, then midfielders, defenders, the goalkeeper, then whoever
   // came off the bench — where a goal most likely comes from.
@@ -1981,10 +1958,8 @@ export function MatchDetailPage() {
     const title =
       eventType === 'GOAL'
         ? eventFlowStep === 'scorer'
-          ? `⚽ But ${ourGoals.length + 1} — étape 1/3 : qui a marqué ?`
-          : eventFlowStep === 'assist'
-            ? `🎯 Étape 2/3 : qui a fait la passe à ${scorer} ?`
-            : 'Étape 3/3 : c’était un penalty ?'
+          ? `⚽ But ${ourGoals.length + 1} — étape 1/2 : qui a marqué ?`
+          : `🎯 Étape 2/2 : qui a fait la passe à ${scorer} ?`
         : eventType === 'YELLOW_CARD'
           ? '🟨 Carton jaune — quel joueur ?'
           : eventType === 'RED_CARD'
@@ -2009,21 +1984,19 @@ export function MatchDetailPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              onClick={() => pickAssist(undefined, 'PENALTY')}
+              className="border-club-blue bg-club-blue/10 text-club-blue-dark rounded-full border px-3 py-1.5 text-sm font-medium"
+            >
+              ⚽ Penalty
+            </button>
+            <button
+              type="button"
               onClick={() => pickAssist(undefined)}
               className="border-club-blue bg-club-blue/10 text-club-blue-dark rounded-full border px-3 py-1.5 text-sm font-medium"
             >
               Sans passe
             </button>
             {scorerPool.filter((p) => p.id !== eventUserId).map((p) => playerChip(p, () => pickAssist(p)))}
-          </div>
-        ) : eventFlowStep === 'goalType' ? (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => pickGoalType(undefined)}>
-              Non
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => pickGoalType('PENALTY')}>
-              Oui, penalty
-            </Button>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -2096,7 +2069,7 @@ export function MatchDetailPage() {
                 {ourGoals.length} / {ourScore}
               </span>
             </div>
-            <p className="text-sm">{goalCheckHint}</p>
+            {goalCheckHint && <p className="text-sm">{goalCheckHint}</p>}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -2146,17 +2119,14 @@ export function MatchDetailPage() {
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-amber-400 text-xs font-bold">
                     {i + 1}
                   </span>
-                  <span className="text-sm font-semibold">⚽ But {i + 1} à saisir — touche pour choisir le buteur</span>
+                  <span className="text-sm font-semibold">⚽ But {i + 1} à saisir</span>
                 </button>
               ),
             )}
             {goalRows.length === 0 && <p className="text-muted-foreground text-sm">Aucun but marqué.</p>}
+            {/* No "add a goal" once the score is reached: one more goal means the score is wrong,
+                fixed on the score step, which then opens the next empty goal here. */}
             {goalPanel && renderEventPanel()}
-            {!goalPanel && ourGoals.length >= ourScore && (
-              <Button variant="outline" size="sm" className="self-start" onClick={() => openEventPanel('GOAL')}>
-                + Ajouter un but
-              </Button>
-            )}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -2252,9 +2222,6 @@ export function MatchDetailPage() {
               </div>
             ))}
           </dl>
-          <p className="text-muted-foreground text-sm">
-            En terminant, les joueurs pourront noter leurs coéquipiers et voter pour l’homme du match et le patron de la défense.
-          </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setConfigStep('events')}>
               Précédent
@@ -3221,30 +3188,65 @@ export function MatchDetailPage() {
 
       {isCoach && matchTimeHasPassed && configOpen ? (
         <div className="flex flex-col gap-8">
-          <div className="grid grid-cols-4 gap-1 text-sm" role="tablist" aria-label="Étape de configuration">
-            {(
-              [
-                ['score', 'Score'],
-                ['lineup', 'Compo'],
-                ['events', 'Événements'],
-                ['recap', 'Récap'],
-              ] as const
-            ).map(([step, label], index) => (
-              <button
-                key={step}
-                type="button"
-                role="tab"
-                aria-selected={configStep === step}
-                onClick={() => setConfigStep(step)}
-                className={cn(
-                  'rounded-md px-1 py-1.5 text-xs font-medium transition-colors sm:text-sm',
-                  configStep === step ? 'bg-club-blue text-white' : 'text-muted-foreground hover:bg-muted',
-                )}
-              >
-                {index + 1}. {label}
-              </button>
-            ))}
-          </div>
+          {/* A real stepper rather than four flat pills: a numbered disc per step (a check once
+              that step is filled in), the label underneath on one line, and a rail joining
+              them, so where you are and what is left reads at a glance on a phone. */}
+          <nav aria-label="Étapes de la saisie" className="bg-card rounded-2xl border px-2 pt-3 pb-2 shadow-sm">
+            <ol className="grid grid-cols-4" role="tablist" aria-label="Étape de configuration">
+              {(
+                [
+                  ['score', 'Score', match.status === 'PLAYED' && match.scoreHome != null],
+                  ['lineup', 'Compo', hasComposition],
+                  ['events', 'Événements', hasComposition && goalGap === 0],
+                  ['recap', 'Récap', resultConfirmed],
+                ] as const
+              ).map(([step, label, done], index) => {
+                const current = configStep === step
+                return (
+                  <li key={step} className="relative flex justify-center">
+                    {index > 0 && (
+                      // Only the gap between two discs: from the previous disc's edge to this
+                      // one's (half a column each side, minus the disc radius + 6px of air).
+                      <span
+                        aria-hidden="true"
+                        className="bg-border absolute top-4 h-0.5 -translate-y-1/2 rounded-full"
+                        style={{ left: 'calc(-50% + 22px)', right: 'calc(50% + 22px)' }}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={current}
+                      aria-label={`${index + 1}. ${label}${done ? ' (fait)' : ''}`}
+                      onClick={() => setConfigStep(step)}
+                      className="group focus-visible:ring-ring relative flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 pb-1 focus-visible:ring-2 focus-visible:outline-none"
+                    >
+                      <span
+                        className={cn(
+                          'flex size-8 items-center justify-center rounded-full border-2 text-sm font-bold tabular-nums transition-colors',
+                          current
+                            ? 'bg-club-blue border-club-blue ring-club-blue/25 text-white ring-4'
+                            : done
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'bg-card border-muted-foreground/40 text-muted-foreground group-hover:border-club-blue',
+                        )}
+                      >
+                        {done && !current ? <Check className="size-4" strokeWidth={3} /> : index + 1}
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[12px] leading-tight whitespace-nowrap',
+                          current ? 'text-club-blue font-bold' : done ? 'text-foreground font-medium' : 'text-muted-foreground font-medium',
+                        )}
+                      >
+                        {label}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ol>
+          </nav>
           {scoreCard}
           {configStep === 'score' && renderScoreStepCard()}
           {configStep === 'lineup' && renderLineupStepCard()}

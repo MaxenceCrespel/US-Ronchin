@@ -350,11 +350,11 @@ export function LineupPitchEditor({
         ))}
       </div>
 
-      <p className="text-muted-foreground text-sm">
-        {swapFrom !== null
-          ? `Échange : touche le poste où mettre ${nameOf(value.slots[swapFrom] ?? '')}`
-          : 'Touche un poste pour y mettre un joueur. Fais glisser un joueur pour l’échanger avec un autre ou l’envoyer sur le banc.'}
-      </p>
+      {swapFrom !== null && (
+        <p className="text-club-blue-dark text-sm font-semibold">
+          Échange : touche le poste où mettre {nameOf(value.slots[swapFrom] ?? '')}
+        </p>
+      )}
 
       <div
         ref={pitchRef}
@@ -421,7 +421,7 @@ export function LineupPitchEditor({
 
       <div className="bg-card flex flex-col gap-2 rounded-xl border p-3">
         <p className="text-sm font-semibold">
-          Spectateurs <span className="text-muted-foreground font-normal">(présents sans jouer — {value.spectators.length})</span>
+          Spectateurs <span className="text-muted-foreground font-normal">({value.spectators.length})</span>
         </p>
         <div className="flex flex-wrap gap-1.5">
           {value.spectators.map((key) => placedChip(key, 'spectators'))}
