@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './render-app'
 import { fakeApi, fixtures, meta, type Role } from './fake-api'
@@ -86,6 +86,35 @@ describe('match wizard (coach, composition already saved → events step)', () =
     await user.click(byText(/Sans passe/))
     await waitFor(() => expect(posted()).toHaveLength(1))
     expect(posted()[0].data).not.toHaveProperty('goalType')
+  })
+
+  it('a double tap saves the goal once, even on a slow network', async () => {
+    const user = await openWizard()
+    await addGoalSlot(user)
+    await user.click(byText(/First3 Last3/))
+    fakeApi.on('POST', /\/events$/, () => new Promise(() => {}))
+    const noAssist = byText(/Sans passe/)
+    fireEvent.click(noAssist)
+    fireEvent.click(noAssist)
+    await settle()
+    expect(posted()).toHaveLength(1)
+    expect(byText(/Sans passe/)).toBeDisabled()
+  })
+
+  it('once the last goal is in, the goal panel closes instead of asking for one more', async () => {
+    const user = await openWizard()
+    await addGoalSlot(user)
+    await user.click(byText(/First3 Last3/))
+    // The refreshed list now holds the sixth goal, as the real API would return it.
+    const eventsUrl = `/matches/${meta.matchIds[0]}/events`
+    const events = fixtures.roles.coach[eventsUrl] as { type: string; goalType: string | null }[]
+    const goal = events.find((e) => e.type === 'GOAL' && !e.goalType)!
+    fakeApi.on('GET', new RegExp(`${eventsUrl}$`), [...events, { ...goal, id: 'sixth-goal' }])
+    await user.click(byText(/Sans passe/))
+    await waitFor(() => expect(posted()).toHaveLength(1))
+    await settle()
+    expect(document.body.textContent).toContain('6 / 6')
+    expect(document.body.textContent).not.toContain('qui a marqué ?')
   })
 
   it('no goal can be added once the score is reached', async () => {

@@ -773,11 +773,21 @@ export function MatchDetailPage() {
         assistName: vars.assistName,
         goalType: vars.goalType,
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['events', matchId] })
-      resetEventFlow()
+    // Waits for the fresh event list before the flow moves on: the next goal's number, the
+    // "score reached" check and the second-yellow rule all read it.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['events', matchId] }).then(resetEventFlow),
+    onSettled: () => {
+      savingEventRef.current = false
     },
   })
+  // One event per tap: a double tap (or a slow network on the touchline) must not save the
+  // same goal or card twice. A ref, not isPending, so even two taps in the same frame count once.
+  const savingEventRef = useRef(false)
+  function saveEvent(vars: Parameters<typeof addEventMutation.mutate>[0]) {
+    if (savingEventRef.current) return
+    savingEventRef.current = true
+    addEventMutation.mutate(vars)
+  }
 
   // A second yellow for the same player this match is a red, not a second yellow — the coach
   // shouldn't have to remember that rule and switch the type themselves.
@@ -798,12 +808,12 @@ export function MatchDetailPage() {
       return
     }
     if (eventType === 'OWN_GOAL') {
-      addEventMutation.mutate({ type: 'GOAL', userId, scorerName, goalType: 'OWN_GOAL' })
+      saveEvent({ type: 'GOAL', userId, scorerName, goalType: 'OWN_GOAL' })
       return
     }
     const effectiveType: MatchEventType =
       eventType === 'YELLOW_CARD' && alreadyHasYellow(userId, scorerName) ? 'RED_CARD' : eventType
-    addEventMutation.mutate({ type: effectiveType, userId, scorerName })
+    saveEvent({ type: effectiveType, userId, scorerName })
   }
 
   function confirmOtherScorer() {
@@ -815,12 +825,12 @@ export function MatchDetailPage() {
       return
     }
     if (eventType === 'OWN_GOAL') {
-      addEventMutation.mutate({ type: 'GOAL', scorerName: name, goalType: 'OWN_GOAL' })
+      saveEvent({ type: 'GOAL', scorerName: name, goalType: 'OWN_GOAL' })
       return
     }
     const effectiveType: MatchEventType =
       eventType === 'YELLOW_CARD' && alreadyHasYellow(undefined, name) ? 'RED_CARD' : eventType
-    addEventMutation.mutate({ type: effectiveType, scorerName: name })
+    saveEvent({ type: effectiveType, scorerName: name })
   }
 
   // Second and last tap of a goal: who passed, no pass, or a penalty (which never has one).
@@ -838,7 +848,7 @@ export function MatchDetailPage() {
         : selected?.isGuest
           ? `${selected.firstName} ${selected.lastName}`.trim()
           : undefined
-    addEventMutation.mutate({ type: 'GOAL', userId, scorerName, assistUserId, assistName, goalType })
+    saveEvent({ type: 'GOAL', userId, scorerName, assistUserId, assistName, goalType })
   }
 
   const deleteEventMutation = useMutation({
@@ -1941,7 +1951,8 @@ export function MatchDetailPage() {
       key={player.id}
       type="button"
       onClick={onPick}
-      className="border-input hover:bg-accent flex items-center gap-1.5 rounded-full border bg-white py-1.5 pr-3 pl-1.5 text-sm font-medium"
+      disabled={addEventMutation.isPending}
+      className="border-input hover:bg-accent flex items-center gap-1.5 rounded-full border bg-white py-1.5 pr-3 pl-1.5 text-sm font-medium disabled:opacity-50"
     >
       <PlayerAvatar firstName={player.firstName} lastName={player.lastName} size="sm" />
       {guestFullName(player.firstName, player.lastName)}
@@ -1985,14 +1996,16 @@ export function MatchDetailPage() {
             <button
               type="button"
               onClick={() => pickAssist(undefined, 'PENALTY')}
-              className="border-club-blue bg-club-blue/10 text-club-blue-dark rounded-full border px-3 py-1.5 text-sm font-medium"
+              disabled={addEventMutation.isPending}
+              className="border-club-blue bg-club-blue/10 text-club-blue-dark rounded-full border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
             >
               ⚽ Penalty
             </button>
             <button
               type="button"
               onClick={() => pickAssist(undefined)}
-              className="border-club-blue bg-club-blue/10 text-club-blue-dark rounded-full border px-3 py-1.5 text-sm font-medium"
+              disabled={addEventMutation.isPending}
+              className="border-club-blue bg-club-blue/10 text-club-blue-dark rounded-full border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
             >
               Sans passe
             </button>
@@ -2045,7 +2058,9 @@ export function MatchDetailPage() {
 
   function renderEventsStepCard() {
     const goalRows = Array.from({ length: Math.max(ourScore, ourGoals.length) }, (_, i) => ourGoals[i] ?? null)
-    const goalPanel = eventPanelOpen && eventType === 'GOAL'
+    // The goal panel never asks for a goal past the score (it closes itself after the last one).
+    const goalPanel =
+      eventPanelOpen && eventType === 'GOAL' && (eventFlowStep === 'assist' || ourGoals.length < ourScore)
     const otherPanel = eventPanelOpen && eventType !== 'GOAL'
     return (
       <Card>
