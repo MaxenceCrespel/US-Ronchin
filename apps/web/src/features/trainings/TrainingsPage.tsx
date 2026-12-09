@@ -1464,34 +1464,37 @@ function ManageSessionDialog({
 
         {step === 3 && (
           <div className="flex flex-col items-center gap-3 py-2">
-            <div className="flex items-center gap-3">
-              <div className="flex flex-col items-center gap-1">
-                <span className="text-xs font-semibold">{TEAM_LABELS[0]}</span>
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={scoreInput0}
-                  onChange={(e) => setScoreInput0(e.target.value)}
-                  className="h-14 w-16 text-center text-2xl font-bold"
-                  placeholder="—"
-                  aria-label={`Score ${TEAM_LABELS[0]}`}
-                />
-              </div>
-              <span className="text-muted-foreground mt-5 text-xl font-bold">–</span>
-              <div className="flex flex-col items-center gap-1">
-                <span className="text-xs font-semibold">{TEAM_LABELS[1]}</span>
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={scoreInput1}
-                  onChange={(e) => setScoreInput1(e.target.value)}
-                  className="h-14 w-16 text-center text-2xl font-bold"
-                  placeholder="—"
-                  aria-label={`Score ${TEAM_LABELS[1]}`}
-                />
-              </div>
+            <div className="grid w-full grid-cols-2 gap-2">
+              {[0, 1].map((teamIndex) => {
+                const members = teams.filter((t) => t.teamIndex === teamIndex)
+                return (
+                  <div
+                    key={teamIndex}
+                    className={cn('flex flex-col items-center gap-2 rounded-2xl border p-3', TEAM_STYLES[teamIndex])}
+                  >
+                    <span className="font-display text-sm font-extrabold whitespace-nowrap uppercase">
+                      {TEAM_LABELS[teamIndex]}
+                    </span>
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      value={teamIndex === 0 ? scoreInput0 : scoreInput1}
+                      onChange={(e) => (teamIndex === 0 ? setScoreInput0 : setScoreInput1)(e.target.value)}
+                      className="text-foreground h-14 w-16 bg-white text-center text-2xl font-bold"
+                      placeholder="—"
+                      aria-label={`Score ${TEAM_LABELS[teamIndex]}`}
+                    />
+                    <ul aria-label={`Joueurs ${TEAM_LABELS[teamIndex]}`} className="flex w-full flex-col gap-0.5 text-xs">
+                      {members.map((t) => (
+                        <li key={t.id} className={cn('truncate text-center', !t.user && 'italic')}>
+                          {t.user ? shortName(t.user.firstName, t.user.lastName) : t.guestLabel}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )
+              })}
             </div>
             <Button
               type="button"
