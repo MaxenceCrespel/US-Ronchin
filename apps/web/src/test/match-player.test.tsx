@@ -24,6 +24,7 @@ describe('mandatory post-match steps (player)', () => {
     await settle(800)
     serverFollowsVote()
     const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Commencer le vote' }))
     await user.click(within(dialog).getByRole('button', { name: /First3/ }))
     await user.click(within(dialog).getByRole('button', { name: 'Voter' }))
     await waitFor(() => expect(fakeApi.called('PUT', /defense-boss$/)).toHaveLength(1))

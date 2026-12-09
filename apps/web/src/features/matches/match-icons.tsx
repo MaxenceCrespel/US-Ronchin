@@ -2,9 +2,16 @@
  * caller needs. Kept as plain components (not lucide-react) since these are specific match
  * iconography, not generic UI icons. */
 
-export function BallIcon({ size = 22, fill = '#FFFFFF' }: { size?: number; fill?: string }) {
+export function BallIcon({ size = 22, fill = '#FFFFFF', label }: { size?: number; fill?: string; label?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      className="inline-block shrink-0 align-[-0.15em]"
+      {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
+    >
       <circle cx="16" cy="16" r="14.5" fill={fill} stroke="#1E293B" strokeWidth="1.5" />
       <polygon points="16,11 19.8,13.8 18.3,18.3 13.7,18.3 12.2,13.8" fill="#1E293B" />
       <path d="M16 11L16 1.7" stroke="#1E293B" strokeWidth="1.3" strokeLinecap="round" />
@@ -34,6 +41,12 @@ export function BallIcon({ size = 22, fill = '#FFFFFF' }: { size?: number; fill?
       />
     </svg>
   )
+}
+
+/** A CSC: the same ball as a goal, painted red — one icon everywhere an own goal shows (pitch
+ * view, event lists, recaps, the stats under a name), so nobody has to learn two symbols. */
+export function OwnGoalIcon({ size = 16, label }: { size?: number; label?: string }) {
+  return <BallIcon size={size} fill="#EF4444" label={label} />
 }
 
 export function BootIcon({ size = 20 }: { size?: number }) {
