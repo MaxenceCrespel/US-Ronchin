@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderApp } from './render-app'
 import { openDay as openCalendarDay, pastSessionDate, upcomingSessionDate } from './calendar'
 import { fakeApi, fixtures, meta } from './fake-api'
+import { shortName } from '@/features/matches/name-format'
 
 const settle = (ms = 400) => act(() => new Promise<void>((r) => setTimeout(r, ms)))
 const btn = (root: HTMLElement | Document, re: RegExp) =>
@@ -128,6 +129,29 @@ describe('finished session wizard', () => {
     await waitFor(() => expect(fakeApi.called('PUT', /actual$/)).toHaveLength(2))
     await user.click(within(dialog).getByRole('button', { name: /Tous présents/ }))
     await waitFor(() => expect(fakeApi.called('PUT', /actual$/).length).toBeGreaterThan(2))
+  })
+
+  it('the score step shows who played in each team', async () => {
+    const user = await openPast()
+    await user.click(screen.getByRole('button', { name: /Gérer la séance/ }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /^Équipes/ }))
+    await user.click(await within(dialog).findByRole('button', { name: /Passer au score/ }))
+    const teamsUrl = fakeApi.called('GET', /^\/training-sessions\/[^/]+\/teams$/).at(-1)!.url
+    const assignments = fixtures.roles.coach[teamsUrl] as {
+      teamIndex: number
+      user: { firstName: string; lastName: string } | null
+      guestLabel: string | null
+    }[]
+    for (const [teamIndex, label] of ['Équipe Bleue', 'Équipe Rouge'].entries()) {
+      const list = within(dialog).getByRole('list', { name: `Joueurs ${label}` })
+      const expected = assignments
+        .filter((a) => a.teamIndex === teamIndex)
+        .map((a) => (a.user ? shortName(a.user.firstName, a.user.lastName) : a.guestLabel))
+      expect(expected.length).toBeGreaterThan(0)
+      expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(expected)
+    }
+    expect(within(dialog).getByRole('spinbutton', { name: 'Score Équipe Bleue' })).toBeInTheDocument()
   })
 
   it('shows the three steps and lets the coach close the wizard', async () => {
