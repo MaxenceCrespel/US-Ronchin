@@ -68,6 +68,13 @@ export class Match {
   @Column({ name: 'away_logo', type: 'varchar', nullable: true })
   awayLogo: string | null;
 
+  /** Set when the coach flips home/away by hand — a fixture swapped by agreement between the
+   * clubs before the district updates its calendar. While set and the district still lists
+   * the old side, the FFF sync keeps our side and re-orients what it scrapes (crests, score)
+   * instead of reverting the swap; it clears itself once the district catches up. */
+  @Column({ name: 'home_away_overridden', type: 'boolean', default: false })
+  homeAwayOverridden: boolean;
+
   @Column({ name: 'score_home', type: 'int', nullable: true })
   scoreHome: number | null;
 

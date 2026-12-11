@@ -82,6 +82,139 @@ describe('FFF sync & standings (real stack, scraper faked)', () => {
     expect((await t.repo(Match).findOneByOrFail({ fffMatchId: 'F1' })).kickOffTime).toMatch(/^16:30/);
   });
 
+  it('a home/away swap made by the coach carries the crests and survives the sync', async () => {
+    const district = (over: Record<string, unknown> = {}) =>
+      scraped({
+        fffMatchId: 'F7',
+        opponent: 'FC Sept',
+        date: '2026-12-13',
+        venue: 'Stade Ronchin',
+        homeLogo: 'https://logo/ronchin.png',
+        awayLogo: 'https://logo/sept.png',
+        ...over,
+      });
+    scraper.scrapeVenue.mockResolvedValue(null);
+    scraper.scrapeMatches.mockResolvedValue([district()]);
+    await t.http().post('/api/fff-sync/run').set(bearer(coach.token));
+    const { id } = await t.repo(Match).findOneByOrFail({ fffMatchId: 'F7' });
+
+    const flip = await t
+      .http()
+      .patch(`/api/matches/${id}`)
+      .set(bearer(coach.token))
+      .send({ homeAway: 'AWAY', venue: 'Stade Sept' });
+    expect(flip.status).toBe(200);
+    const expected = {
+      homeAway: 'AWAY',
+      venue: 'Stade Sept',
+      homeLogo: 'https://logo/sept.png',
+      awayLogo: 'https://logo/ronchin.png',
+    };
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ ...expected, homeAwayOverridden: true });
+
+    // The district still lists the old side: the swap, the crests and the venue stay ours,
+    // and its score is read the other way round.
+    scraper.scrapeMatches.mockResolvedValue([district({ played: true, scoreHome: 1, scoreAway: 3 })]);
+    await t.http().post('/api/fff-sync/run').set(bearer(coach.token));
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ ...expected, scoreHome: 3, scoreAway: 1 });
+
+    // Once the district publishes the swap, it takes over again and the override clears.
+    scraper.scrapeMatches.mockResolvedValue([
+      district({
+        homeAway: 'AWAY',
+        venue: 'Stade Sept',
+        homeLogo: 'https://logo/sept.png',
+        awayLogo: 'https://logo/ronchin.png',
+        played: true,
+        scoreHome: 3,
+        scoreAway: 1,
+      }),
+    ]);
+    await t.http().post('/api/fff-sync/run').set(bearer(coach.token));
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({
+      ...expected,
+      scoreHome: 3,
+      scoreAway: 1,
+      homeAwayOverridden: false,
+    });
+  });
+
+  it('flipping home/away: the score follows, a same-side edit swaps nothing, a re-flip undoes it', async () => {
+    const district = (over: Record<string, unknown> = {}) =>
+      scraped({
+        fffMatchId: 'F8',
+        opponent: 'FC Huit',
+        date: '2026-12-20',
+        homeLogo: 'https://logo/ronchin.png',
+        awayLogo: 'https://logo/huit.png',
+        played: true,
+        scoreHome: 2,
+        scoreAway: 0,
+        ...over,
+      });
+    scraper.scrapeVenue.mockResolvedValue(null);
+    scraper.scrapeMatches.mockResolvedValue([district()]);
+    await t.http().post('/api/fff-sync/run').set(bearer(coach.token));
+    const { id } = await t.repo(Match).findOneByOrFail({ fffMatchId: 'F8' });
+    const patch = (body: object) => t.http().patch(`/api/matches/${id}`).set(bearer(coach.token)).send(body);
+    const original = {
+      homeAway: 'HOME',
+      homeLogo: 'https://logo/ronchin.png',
+      awayLogo: 'https://logo/huit.png',
+      scoreHome: 2,
+      scoreAway: 0,
+    };
+
+    // Same side sent back (the edit form always sends it): nothing moves.
+    expect((await patch({ homeAway: 'HOME', venue: 'Stade' })).status).toBe(200);
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ ...original, homeAwayOverridden: false });
+
+    // Flip: crests and the played score follow the side.
+    await patch({ homeAway: 'AWAY' });
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({
+      homeAway: 'AWAY',
+      homeLogo: 'https://logo/huit.png',
+      awayLogo: 'https://logo/ronchin.png',
+      scoreHome: 0,
+      scoreAway: 2,
+      homeAwayOverridden: true,
+    });
+
+    // Re-flip before the district publishes anything: back to the original sheet, and the
+    // next sync — now agreeing with us — clears the override without touching anything.
+    await patch({ homeAway: 'HOME' });
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject(original);
+    await t.http().post('/api/fff-sync/run').set(bearer(coach.token));
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ ...original, homeAwayOverridden: false });
+
+    // A score sent with the flip is already meant for the new side.
+    await patch({ homeAway: 'AWAY', scoreHome: 5, scoreAway: 1 });
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ homeAway: 'AWAY', scoreHome: 5, scoreAway: 1 });
+
+    // Only one side's score sent with the flip: it is set as sent, the other one still follows.
+    await patch({ homeAway: 'HOME', scoreHome: 3 });
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ homeAway: 'HOME', scoreHome: 3, scoreAway: 5 });
+  });
+
+  it('flipping a friendly without crests keeps them empty and swaps the score', async () => {
+    const created = await t
+      .http()
+      .post('/api/matches')
+      .set(bearer(coach.token))
+      .send({ opponent: 'Amis FC', date: '2026-12-27', homeAway: 'HOME' });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+    await t.http().patch(`/api/matches/${id}`).set(bearer(coach.token)).send({ scoreHome: 4, scoreAway: 1 });
+    await t.http().patch(`/api/matches/${id}`).set(bearer(coach.token)).send({ homeAway: 'AWAY' });
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({
+      homeAway: 'AWAY',
+      homeLogo: null,
+      awayLogo: null,
+      scoreHome: 1,
+      scoreAway: 4,
+    });
+  });
+
   it('logs a scraper failure instead of throwing', async () => {
     scraper.scrapeMatches.mockRejectedValue(new Error('WAF blocked'));
     const res = await t.http().post('/api/fff-sync/run').set(bearer(coach.token));

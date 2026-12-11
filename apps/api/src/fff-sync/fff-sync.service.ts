@@ -141,18 +141,28 @@ export class FffSyncService {
       const existing = await this.findExisting(scraped);
 
       if (existing) {
+        // A coach-made home/away swap the district hasn't published yet: keep our side, and
+        // read the district's home/away crests and score the other way round. The venue it
+        // lists is the other club's ground, so the one we have is kept too.
+        const swapped = existing.homeAwayOverridden && scraped.homeAway !== existing.homeAway;
+        if (existing.homeAwayOverridden && !swapped) existing.homeAwayOverridden = false;
         existing.date = scraped.date;
         existing.kickOffTime = scraped.kickOffTime;
         existing.opponent = scraped.opponent;
-        existing.homeAway = scraped.homeAway as Match['homeAway'];
         existing.competition = scraped.competition ?? existing.competition;
-        existing.venue = scraped.venue ?? existing.venue;
-        existing.surface = scraped.surface ?? existing.surface;
-        existing.homeLogo = scraped.homeLogo ?? existing.homeLogo;
-        existing.awayLogo = scraped.awayLogo ?? existing.awayLogo;
+        if (swapped) {
+          existing.homeLogo = scraped.awayLogo ?? existing.homeLogo;
+          existing.awayLogo = scraped.homeLogo ?? existing.awayLogo;
+        } else {
+          existing.homeAway = scraped.homeAway as Match['homeAway'];
+          existing.venue = scraped.venue ?? existing.venue;
+          existing.surface = scraped.surface ?? existing.surface;
+          existing.homeLogo = scraped.homeLogo ?? existing.homeLogo;
+          existing.awayLogo = scraped.awayLogo ?? existing.awayLogo;
+        }
         if (scraped.played) {
-          existing.scoreHome = scraped.scoreHome;
-          existing.scoreAway = scraped.scoreAway;
+          existing.scoreHome = swapped ? scraped.scoreAway : scraped.scoreHome;
+          existing.scoreAway = swapped ? scraped.scoreHome : scraped.scoreAway;
           existing.status = 'PLAYED' as Match['status'];
         }
         await this.matchesRepository.save(existing);
