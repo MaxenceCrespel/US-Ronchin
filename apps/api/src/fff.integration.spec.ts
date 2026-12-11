@@ -190,6 +190,10 @@ describe('FFF sync & standings (real stack, scraper faked)', () => {
     // A score sent with the flip is already meant for the new side.
     await patch({ homeAway: 'AWAY', scoreHome: 5, scoreAway: 1 });
     expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ homeAway: 'AWAY', scoreHome: 5, scoreAway: 1 });
+
+    // Only one side's score sent with the flip: it is set as sent, the other one still follows.
+    await patch({ homeAway: 'HOME', scoreHome: 3 });
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ homeAway: 'HOME', scoreHome: 3, scoreAway: 5 });
   });
 
   it('flipping a friendly without crests keeps them empty and swaps the score', async () => {
