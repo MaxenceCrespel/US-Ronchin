@@ -166,10 +166,15 @@ export class MatchesService {
     const match = await this.findById(id);
     const wasConfirmed = match.resultConfirmedAt !== null;
     const { resultConfirmed, ...rest } = dto;
-    // Crests are stored per side of the match sheet (home/away), not per team, so flipping
-    // the side has to carry them along — otherwise our crest ends up on the opponent.
+    // Crests and score are stored per side of the match sheet (home/away), not per team, so
+    // flipping the side has to carry them along — otherwise our crest ends up on the opponent
+    // and a played result reads the wrong way round. A score sent in the same request is
+    // already meant for the new side and wins.
     if (rest.homeAway && rest.homeAway !== match.homeAway) {
       [match.homeLogo, match.awayLogo] = [match.awayLogo, match.homeLogo];
+      if (rest.scoreHome === undefined && rest.scoreAway === undefined) {
+        [match.scoreHome, match.scoreAway] = [match.scoreAway, match.scoreHome];
+      }
       match.homeAwayOverridden = true;
     }
     Object.assign(match, rest);
