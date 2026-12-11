@@ -82,6 +82,63 @@ describe('FFF sync & standings (real stack, scraper faked)', () => {
     expect((await t.repo(Match).findOneByOrFail({ fffMatchId: 'F1' })).kickOffTime).toMatch(/^16:30/);
   });
 
+  it('a home/away swap made by the coach carries the crests and survives the sync', async () => {
+    const district = (over: Record<string, unknown> = {}) =>
+      scraped({
+        fffMatchId: 'F7',
+        opponent: 'FC Sept',
+        date: '2026-12-13',
+        venue: 'Stade Ronchin',
+        homeLogo: 'https://logo/ronchin.png',
+        awayLogo: 'https://logo/sept.png',
+        ...over,
+      });
+    scraper.scrapeVenue.mockResolvedValue(null);
+    scraper.scrapeMatches.mockResolvedValue([district()]);
+    await t.http().post('/api/fff-sync/run').set(bearer(coach.token));
+    const { id } = await t.repo(Match).findOneByOrFail({ fffMatchId: 'F7' });
+
+    const flip = await t
+      .http()
+      .patch(`/api/matches/${id}`)
+      .set(bearer(coach.token))
+      .send({ homeAway: 'AWAY', venue: 'Stade Sept' });
+    expect(flip.status).toBe(200);
+    const expected = {
+      homeAway: 'AWAY',
+      venue: 'Stade Sept',
+      homeLogo: 'https://logo/sept.png',
+      awayLogo: 'https://logo/ronchin.png',
+    };
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ ...expected, homeAwayOverridden: true });
+
+    // The district still lists the old side: the swap, the crests and the venue stay ours,
+    // and its score is read the other way round.
+    scraper.scrapeMatches.mockResolvedValue([district({ played: true, scoreHome: 1, scoreAway: 3 })]);
+    await t.http().post('/api/fff-sync/run').set(bearer(coach.token));
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({ ...expected, scoreHome: 3, scoreAway: 1 });
+
+    // Once the district publishes the swap, it takes over again and the override clears.
+    scraper.scrapeMatches.mockResolvedValue([
+      district({
+        homeAway: 'AWAY',
+        venue: 'Stade Sept',
+        homeLogo: 'https://logo/sept.png',
+        awayLogo: 'https://logo/ronchin.png',
+        played: true,
+        scoreHome: 3,
+        scoreAway: 1,
+      }),
+    ]);
+    await t.http().post('/api/fff-sync/run').set(bearer(coach.token));
+    expect(await t.repo(Match).findOneByOrFail({ id })).toMatchObject({
+      ...expected,
+      scoreHome: 3,
+      scoreAway: 1,
+      homeAwayOverridden: false,
+    });
+  });
+
   it('logs a scraper failure instead of throwing', async () => {
     scraper.scrapeMatches.mockRejectedValue(new Error('WAF blocked'));
     const res = await t.http().post('/api/fff-sync/run').set(bearer(coach.token));

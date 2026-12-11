@@ -166,6 +166,12 @@ export class MatchesService {
     const match = await this.findById(id);
     const wasConfirmed = match.resultConfirmedAt !== null;
     const { resultConfirmed, ...rest } = dto;
+    // Crests are stored per side of the match sheet (home/away), not per team, so flipping
+    // the side has to carry them along — otherwise our crest ends up on the opponent.
+    if (rest.homeAway && rest.homeAway !== match.homeAway) {
+      [match.homeLogo, match.awayLogo] = [match.awayLogo, match.homeLogo];
+      match.homeAwayOverridden = true;
+    }
     Object.assign(match, rest);
     if (resultConfirmed) {
       match.resultConfirmedAt = new Date();
