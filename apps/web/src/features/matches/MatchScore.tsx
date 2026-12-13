@@ -232,14 +232,23 @@ export function FinalScore({
   const team = (s: typeof left) => (
     <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 text-center">
       <Crest name={s.name} isUs={s.isUs} logo={s.logo} className={dark ? 'size-12' : undefined} />
-      <span className={cn('font-display w-full truncate font-bold uppercase', dark ? 'text-base' : 'text-sm')}>
+      <span
+        className={cn(
+          'font-display w-full font-bold uppercase',
+          // The dark scoreboard has one line to spare; elsewhere a long club name
+          // ("Marcq en Baroeul AS") wraps instead of being cut off.
+          dark ? 'truncate text-base' : 'line-clamp-2 text-sm leading-tight text-balance',
+        )}
+      >
         {s.name}
       </span>
     </div>
   )
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
+      {/* Light (vote recap): crests and score share a top line, so a club name wrapping onto
+          two lines never pushes its crest below the other one. */}
+      <div className={cn('flex justify-between gap-2', dark ? 'items-center' : 'items-start')}>
         {team(left)}
         <div className="font-display flex shrink-0 items-center gap-2 italic">
           <span className={cn('leading-none font-extrabold tabular-nums', dark ? 'text-6xl' : 'text-4xl')}>

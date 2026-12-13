@@ -340,23 +340,30 @@ describe('match wizard (coach, composition already saved → events step)', () =
 })
 
 describe('played match — player view', () => {
+  // The vote recap repeats the result in its own scoreboard: this looks at the page behind it.
+  const onPage = (text: string) => screen.getAllByText(text).filter((el) => !el.closest('[role="dialog"]'))
+
   it('shows the final score with both team names and the result', async () => {
     await openPlayed('player', 0)
     expect(document.body.textContent).toContain('US Ronchin')
     expect(document.body.textContent).toContain('Opponent 0')
-    expect(screen.getByText('Victoire')).toBeInTheDocument()
+    expect(onPage('Victoire')).toHaveLength(1)
   })
 
   it('a defeat reads as such', async () => {
     await openPlayed('player', 3)
-    expect(screen.getByText('Défaite')).toBeInTheDocument()
+    expect(onPage('Défaite')).toHaveLength(1)
   })
 
   it('the vote opens on a summary of the match: score, scorers, cards, who played', async () => {
     const user = await openPlayed('player', 0)
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toContain('Le match en bref')
-    expect(dialog.textContent).toContain('US Ronchin 5 – 0 Opponent 0')
+    expect(within(dialog).getByRole('heading', { name: 'US Ronchin 5 – 0 Opponent 0' })).toBeInTheDocument()
+    // Shown as a scoreboard: each team in its own block, the score between them.
+    expect(within(dialog).getByText('US Ronchin', { selector: 'span' })).toBeInTheDocument()
+    expect(within(dialog).getByText('Opponent 0', { selector: 'span' })).toBeInTheDocument()
+    expect(within(dialog).getByText('Victoire')).toBeInTheDocument()
     expect(dialog.textContent).toContain('First11 Last11 x4, First14 Last14')
     expect(dialog.textContent).toContain('First6 Last6')
     expect(dialog.textContent).toContain('Qui a joué')
