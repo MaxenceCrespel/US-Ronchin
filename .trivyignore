@@ -330,3 +330,24 @@ CVE-2026-137992
 # `python -m tarfile` / `python -m zipfile`, and the API extracts no archives. Revisit once
 # Debian ships a fixed python3.11 for bookworm, or when the runtime image moves to trixie.
 CVE-2026-115791
+
+# Two HIGH findings on the apps/api image (CI run of 2026-12-16), both Debian 12 packages with
+# an EMPTY Fixed Version column in the Trivy report. Checked on security-tracker.debian.org on
+# 2026-12-16: bookworm is listed as vulnerable for both, no fixed bookworm build exists
+# (`apt-get upgrade` already runs in the Dockerfile and has nothing newer).
+#   - CVE-2026-91094: dpkg 1.21.23 (symlink traversal through a quilt `.pc` directory when
+#     unpacking a crafted "3.0 (quilt)" source package, leading to file modification or
+#     deletion). Fix only in forky/sid (1.23.12); Debian marks it "postponed" / "Minor issue".
+#     Not reachable: it needs `dpkg-source` to extract an attacker-supplied source package; the
+#     container only runs `node dist/main.js`, never unpacks Debian source packages, and
+#     nothing at runtime invokes dpkg.
+#   - CVE-2026-119586: libsqlite3-0 3.40.1-2+deb12u2 (command execution through the sqlite3
+#     shell's `.recover` command replaying dot-commands planted in a database schema). Fixed
+#     only in sid (3.55.0-1); no urgency for bookworm. Not reachable: it concerns the sqlite3
+#     CLI shell, which is not installed here (only the shared library is), the API stores
+#     everything in Postgres and never opens a SQLite database. Same reasoning as the other
+#     libsqlite3-0 entries above.
+# Revisit by rebuilding the image or checking `apt-cache policy dpkg libsqlite3-0` once Debian
+# publishes fixes, and drop the entries then.
+CVE-2026-91094
+CVE-2026-119586
