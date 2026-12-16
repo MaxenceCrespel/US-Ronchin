@@ -3085,11 +3085,15 @@ export function MatchDetailPage() {
               <span className="bg-club-gold text-club-blue-dark self-start rounded-full px-3 py-1 text-xs font-extrabold tracking-wide uppercase">
                 Le match en bref
               </span>
-              <DialogTitle className="font-display text-2xl font-extrabold uppercase italic">
+              {/* Read out as one sentence; shown as the team | score | team scoreboard. */}
+              <DialogTitle className="sr-only">
                 {match.homeAway === 'HOME'
                   ? `${CLUB_NAME} ${match.scoreHome ?? 0} – ${match.scoreAway ?? 0} ${match.opponent}`
                   : `${match.opponent} ${match.scoreHome ?? 0} – ${match.scoreAway ?? 0} ${CLUB_NAME}`}
               </DialogTitle>
+              <div aria-hidden="true">
+                <FinalScore match={match} />
+              </div>
               <DialogDescription>
                 Petit rappel avant de voter : l'homme du match{defenseBossApplies ? ', le patron de la défense' : ''} puis tes notes.
               </DialogDescription>
@@ -3129,9 +3133,9 @@ export function MatchDetailPage() {
                   .filter((e) => e.isStarter && e.position === position)
                   .map((e) => e.user?.firstName ?? e.guestFirstName ?? '')
                 return names.length > 0 ? (
-                  <p key={label}>
-                    <span className="text-muted-foreground inline-block w-24">{label}</span>
-                    {names.join(', ')}
+                  <p key={label} className="grid grid-cols-[6rem_1fr]">
+                    <span className="text-muted-foreground">{label}</span>
+                    <span>{names.join(', ')}</span>
                   </p>
                 ) : null
               })}
@@ -3140,9 +3144,9 @@ export function MatchDetailPage() {
                   .filter((e) => !e.isStarter && !e.isSpectator)
                   .map((e) => e.user?.firstName ?? e.guestFirstName ?? '')
                 return subs.length > 0 ? (
-                  <p>
-                    <span className="text-muted-foreground inline-block w-24">Remplaçants</span>
-                    {subs.join(', ')}
+                  <p className="grid grid-cols-[6rem_1fr]">
+                    <span className="text-muted-foreground">Remplaçants</span>
+                    <span>{subs.join(', ')}</span>
                   </p>
                 ) : null
               })()}
