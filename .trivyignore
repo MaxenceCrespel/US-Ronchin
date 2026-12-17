@@ -351,3 +351,25 @@ CVE-2026-115791
 # publishes fixes, and drop the entries then.
 CVE-2026-91094
 CVE-2026-119586
+
+# Three HIGH findings on the apps/api image (CI run of 2026-12-17), Debian 12 packages with an
+# EMPTY Fixed Version column in the Trivy report. Checked on security-tracker.debian.org on
+# 2026-12-17: bookworm is listed as vulnerable for all three, no fixed bookworm build exists
+# (`apt-get upgrade` already runs in the Dockerfile and has nothing newer).
+#   - CVE-2026-137717: krb5 1.20.1-2+deb12u5 (krb5-locales, libgssapi-krb5-2, libk5crypto3,
+#     libkrb5-3, libkrb5support0; a KDC crashes by stack exhaustion on an AS-REQ carrying many
+#     padata elements). Fixed only in forky/sid (1.22.3-1); no urgency assigned. Not reachable:
+#     it is a server-side KDC bug; the image only carries the Kerberos client libraries and runs
+#     no KDC nor talks to a Kerberos realm. Same reasoning as the other krb5 entries above.
+#   - CVE-2026-154195 and CVE-2026-154197: libcryptsetup12 2:2.6.1-4~deb12u2 (heap overflow when
+#     activating a LUKS2 volume with an oversized opal_key_size; cipher spec spaces allowing
+#     device-mapper table injection). No fixed version in any Debian suite, no urgency assigned.
+#     Not reachable: both need a user or administrator to open a crafted LUKS volume or disk
+#     header; the container runs only `node dist/main.js`, has no block device, never runs
+#     cryptsetup and opens no encrypted volume (only the shared library is present, as a
+#     transitive system dependency).
+# Revisit by rebuilding the image or checking `apt-cache policy krb5-locales libcryptsetup12` once
+# Debian publishes fixes, and drop the entries then.
+CVE-2026-137717
+CVE-2026-154195
+CVE-2026-154197
