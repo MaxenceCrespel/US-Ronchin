@@ -309,7 +309,7 @@ describe('AttendancesService.setAttendance', () => {
   it('an answer that changes nobody on the teams never reshuffles them', async () => {
     const { service, assignments } = await build({
       sessionDate: '2026-09-22',
-      attendances: [{ userId: 'maybe', status: AttendanceStatus.INCERTAIN }],
+      attendances: [{ userId: 'maybe', status: AttendanceStatus.MAYBE }],
       levels: { a: 30, b: 35, c: 80, d: 85 },
       assignments: [
         { userId: 'a', teamIndex: 0 },
