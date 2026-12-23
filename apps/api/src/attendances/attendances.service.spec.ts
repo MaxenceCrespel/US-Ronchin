@@ -11,6 +11,7 @@ import { TrainingTeamAssignment } from '../team-balancing/entities/training-team
 import { User } from '../users/entities/user.entity';
 import { PlayerSeparationRule } from '../users/entities/player-separation-rule.entity';
 import { sessionLockProvider } from '../test-utils/session-lock-mock';
+import { StatsService } from '../stats/stats.service';
 
 type Row = Partial<Attendance> & { userId: string };
 
@@ -23,6 +24,8 @@ async function build(opts: {
   endTime?: string;
   cancelled?: boolean;
   separationRules?: { userAId: string; userBId: string }[];
+  /** Training level per userId (0-100); anyone missing is estimated at the session mean. */
+  levels?: Record<string, number>;
 }) {
   const attendances: Row[] = (opts.attendances ?? []).map((a) => ({
     id: `att-${a.userId}`,
@@ -135,6 +138,16 @@ async function build(opts: {
         provide: getRepositoryToken(PlayerSeparationRule),
         useValue: { find: jest.fn().mockResolvedValue(opts.separationRules ?? []) },
       },
+      {
+        provide: StatsService,
+        useValue: {
+          getPlayerStats: jest.fn(() =>
+            Promise.resolve(
+              Object.entries(opts.levels ?? {}).map(([userId, trainingLevel]) => ({ userId, trainingLevel })),
+            ),
+          ),
+        },
+      },
       sessionLockProvider([
         Attendance,
         AttendanceGuest,
@@ -224,6 +237,132 @@ describe('AttendancesService.setAttendance', () => {
     });
     await service.setAttendance('s1', 'late', AttendanceStatus.PRESENT);
     expect(assignments.find((x) => x.userId === 'late')?.teamIndex).toBe(1);
+  });
+
+  it('between two equally small teams, a late PRESENT joins the weaker one', async () => {
+    const { service, assignments } = await build({
+      sessionDate: '2026-09-22',
+      levels: { a: 80, b: 70, c: 40, d: 45 },
+      assignments: [
+        { userId: 'a', teamIndex: 0 },
+        { userId: 'b', teamIndex: 0 },
+        { userId: 'c', teamIndex: 1 },
+        { userId: 'd', teamIndex: 1 },
+      ],
+    });
+    await service.setAttendance('s1', 'late', AttendanceStatus.PRESENT);
+    expect(assignments.find((x) => x.userId === 'late')?.teamIndex).toBe(1);
+  });
+
+  it('a drop-out that leaves teams two apart moves one player across — the one that balances best, not the keeper', async () => {
+    const { service, assignments } = await build({
+      sessionDate: '2026-09-22',
+      attendances: [{ userId: 'x' }],
+      levels: { gk: 50, strong: 90, mid: 60, weak: 30, x: 50, y: 50, z: 50 },
+      assignments: [
+        { userId: 'gk', teamIndex: 0, user: { positions: ['GOALKEEPER'] } },
+        { userId: 'strong', teamIndex: 0 },
+        { userId: 'mid', teamIndex: 0 },
+        { userId: 'weak', teamIndex: 0 },
+        { userId: 'x', teamIndex: 1 },
+        { userId: 'y', teamIndex: 1 },
+        { userId: 'z', teamIndex: 1 },
+      ],
+    });
+    await service.setAttendance('s1', 'x', AttendanceStatus.ABSENT);
+    // 4 v 2 → 3 v 3. Team 0 totals 230, team 1 100: moving "mid" (60) leaves 170 v 160.
+    const team = (i: number) => assignments.filter((a) => a.teamIndex === i).map((a) => a.userId).sort();
+    expect(team(0)).toEqual(['gk', 'strong', 'weak']);
+    expect(team(1)).toEqual(['mid', 'y', 'z']);
+  });
+
+  it('a strong late arrival forced onto the stronger side triggers one swap that evens the averages', async () => {
+    // Bleus 7 players avg 52.7, Rouges 6 players avg 55.8; the late arrival is at 67.5.
+    const bleus = [45, 48, 50, 52, 55, 58, 60.9];
+    const rouges = [50, 52, 55, 57, 58, 62.8];
+    const levels: Record<string, number> = { late: 67.5 };
+    bleus.forEach((l, i) => (levels[`b${i}`] = l));
+    rouges.forEach((l, i) => (levels[`r${i}`] = l));
+    const { service, assignments } = await build({
+      sessionDate: '2026-09-22',
+      levels,
+      assignments: [
+        ...bleus.map((_, i) => ({ userId: `b${i}`, teamIndex: 0 })),
+        ...rouges.map((_, i) => ({ userId: `r${i}`, teamIndex: 1 })),
+      ],
+    });
+    const before = new Map(assignments.map((a) => [a.userId, a.teamIndex]));
+    await service.setAttendance('s1', 'late', AttendanceStatus.PRESENT);
+
+    const avg = (team: number) => {
+      const members = assignments.filter((a) => a.teamIndex === team);
+      return members.reduce((sum, a) => sum + levels[a.userId], 0) / members.length;
+    };
+    expect(assignments.filter((a) => a.teamIndex === 0)).toHaveLength(7);
+    expect(assignments.filter((a) => a.teamIndex === 1)).toHaveLength(7);
+    // Without the swap: 52.7 v 57.5. With it, within a point.
+    expect(Math.abs(avg(0) - avg(1))).toBeLessThan(1);
+    const crossed = assignments.filter((a) => before.has(a.userId) && before.get(a.userId) !== a.teamIndex);
+    expect(crossed.length).toBeLessThanOrEqual(1);
+  });
+
+  it('an answer that changes nobody on the teams never reshuffles them', async () => {
+    const { service, assignments } = await build({
+      sessionDate: '2026-09-22',
+      attendances: [{ userId: 'maybe', status: AttendanceStatus.INCERTAIN }],
+      levels: { a: 30, b: 35, c: 80, d: 85 },
+      assignments: [
+        { userId: 'a', teamIndex: 0 },
+        { userId: 'b', teamIndex: 0 },
+        { userId: 'c', teamIndex: 1 },
+        { userId: 'd', teamIndex: 1 },
+      ],
+    });
+    await service.setAttendance('s1', 'maybe', AttendanceStatus.ABSENT);
+    expect(assignments.map((a) => [a.userId, a.teamIndex])).toEqual([
+      ['a', 0],
+      ['b', 0],
+      ['c', 1],
+      ['d', 1],
+    ]);
+  });
+
+  it('a one-player gap after a drop-out moves nobody', async () => {
+    const { service, assignments } = await build({
+      sessionDate: '2026-09-22',
+      attendances: [{ userId: 'x' }],
+      assignments: [
+        { userId: 'a', teamIndex: 0 },
+        { userId: 'b', teamIndex: 0 },
+        { userId: 'x', teamIndex: 1 },
+        { userId: 'y', teamIndex: 1 },
+      ],
+    });
+    await service.setAttendance('s1', 'x', AttendanceStatus.ABSENT);
+    expect(assignments.map((a) => [a.userId, a.teamIndex])).toEqual([
+      ['a', 0],
+      ['b', 0],
+      ['y', 1],
+    ]);
+  });
+
+  it('once the session has started, a coach correction never moves anyone else', async () => {
+    const { service, assignments } = await build({
+      // 10:00Z is 12:00 in Paris: the session (11:00–22:00) is under way.
+      sessionDate: '2026-09-20',
+      startTime: '11:00',
+      attendances: [{ userId: 'x' }],
+      assignments: [
+        { userId: 'a', teamIndex: 0 },
+        { userId: 'b', teamIndex: 0 },
+        { userId: 'c', teamIndex: 0 },
+        { userId: 'x', teamIndex: 1 },
+        { userId: 'y', teamIndex: 1 },
+      ],
+    });
+    await service.setAttendance('s1', 'x', AttendanceStatus.ABSENT, [], true);
+    expect(assignments.filter((a) => a.teamIndex === 0).map((a) => a.userId)).toEqual(['a', 'b', 'c']);
+    expect(assignments.filter((a) => a.teamIndex === 1).map((a) => a.userId)).toEqual(['y']);
   });
 
   it('does nothing to teams when none were generated yet', async () => {
