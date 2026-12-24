@@ -327,6 +327,45 @@ describe('AttendancesService.setAttendance', () => {
     ]);
   });
 
+  it('rebalances when the teams changed through the waitlist, not through the answer itself', async () => {
+    const { service, assignments } = await build({
+      sessionDate: '2026-09-22',
+      cap: 6,
+      levels: { a: 40, b: 50, c: 60, host: 50, w: 90 },
+      attendances: [
+        { userId: 'a' },
+        { userId: 'b' },
+        { userId: 'c' },
+        {
+          userId: 'host',
+          user: { firstName: 'Host', isLicensed: false, seniorityTier: null } as User,
+          guestCount: 2,
+          confirmedGuestCount: 2,
+          guests: [
+            { id: 'g1', firstName: 'Yacine', lastName: 'Djemai', position: null },
+            { id: 'g2', firstName: 'Sofiane', lastName: 'Benali', position: null },
+          ],
+        } as Row,
+        { userId: 'w', confirmed: false },
+      ],
+      assignments: [
+        { userId: 'a', teamIndex: 0 },
+        { userId: 'b', teamIndex: 0 },
+        { userId: 'c', teamIndex: 0 },
+        { userId: 'host', teamIndex: 1 },
+        { userId: null, attendanceGuestId: 'g1', guestLabel: 'Yacine Djemai', teamIndex: 1 },
+        { userId: null, attendanceGuestId: 'g2', guestLabel: 'Sofiane Benali', teamIndex: 1 },
+      ],
+    });
+    // The host stays PRESENT and only drops both guests: their slots go, "w" (90) comes off the
+    // waitlist into the emptier team — host's own slot never moves. 50 v 70 is then evened out
+    // by swapping w with c (60): 56.7 v 55.
+    await service.setAttendance('s1', 'host', AttendanceStatus.PRESENT, []);
+    const team = (i: number) => assignments.filter((a) => a.teamIndex === i).map((a) => a.userId).sort();
+    expect(team(0)).toEqual(['a', 'b', 'w']);
+    expect(team(1)).toEqual(['c', 'host']);
+  });
+
   it('a one-player gap after a drop-out moves nobody', async () => {
     const { service, assignments } = await build({
       sessionDate: '2026-09-22',

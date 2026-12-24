@@ -178,6 +178,10 @@ export class AttendancesService {
     if (session.cancelled) {
       throw new BadRequestException('Cet entraînement est annulé');
     }
+    // Taken before anything below can touch the teams: a guest dropped from the list, a
+    // lower-ranked player bumped to the waitlist, or someone promoted from it all change the
+    // lineup just as much as this player's own answer does.
+    const lineupBefore = await this.lineupSignature(trainingSessionId);
 
     // Locked once the session starts. Teams are auto-generated earlier (1h30 before), but a
     // late declaration still has to work: a player turning PRESENT after that is placed on a
@@ -327,7 +331,6 @@ export class AttendancesService {
       }
     }
 
-    const lineupBefore = await this.lineupSignature(trainingSessionId);
     await this.syncTeamMembership(trainingSessionId, userId, attendance);
     await this.syncGuestTeamMembership(trainingSessionId, attendance);
     // Only while the teams are still a plan: once the session has started they are what was
@@ -448,7 +451,12 @@ export class AttendancesService {
     // No cap any more is just "room for everyone": same promotion with an unlimited ceiling,
     // so removing the limit clears the waitlist instead of leaving people stuck behind a cap
     // that no longer exists.
+    const lineupBefore = await this.lineupSignature(trainingSessionId);
     await this.promoteWaitlist(trainingSessionId, cap ?? Number.POSITIVE_INFINITY);
+    const lockAt = parisWallTimeToDate(session.date, session.startTime).getTime();
+    if (Date.now() < lockAt && (await this.lineupSignature(trainingSessionId)) !== lineupBefore) {
+      await this.rebalanceTeams(trainingSessionId);
+    }
   }
 
   /** Headcount just freed up — fills it as far as it goes, one unit of demand at a time:
@@ -530,9 +538,18 @@ export class AttendancesService {
 
   /** Level of each assignment for the team tie-breaks (see assignmentLevels). */
   private async levelsOf(assignments: { id: string; userId: string | null }[]): Promise<Map<string, number>> {
-    const stats = await this.statsService.getPlayerStats();
-    const levelByUserId = new Map(stats.map((p) => [p.userId, p.trainingLevel]));
-    return assignmentLevels(assignments, levelByUserId, DEFAULT_LEVEL);
+    return assignmentLevels(assignments, await this.trainingLevels(), DEFAULT_LEVEL);
+  }
+
+  /** Training level per player. getPlayerStats() goes over every session, so it runs at most
+   * once per request: each request works on its own instance (see within), and the levels it
+   * needs don't change while it runs. */
+  private trainingLevelsOnce: Promise<Map<string, number>> | null = null;
+  private trainingLevels(): Promise<Map<string, number>> {
+    this.trainingLevelsOnce ??= this.statsService
+      .getPlayerStats()
+      .then((stats) => new Map(stats.map((p) => [p.userId, p.trainingLevel])));
+    return this.trainingLevelsOnce;
   }
 
   /** Who is on which team, as one comparable string — to tell whether an answer changed the teams. */
@@ -644,15 +661,12 @@ export class AttendancesService {
 
     const teamCount = Math.max(2, Math.max(...existingAssignments.map((a) => a.teamIndex)) + 1);
     const teamCounts = new Array(teamCount).fill(0);
-    const teamLevels = new Array(teamCount).fill(0);
+    for (const a of remaining) teamCounts[a.teamIndex]++;
+    // Levels only matter once a guest actually needs a new slot — most answers place none.
     // A guest has no level of their own: counted at the session's estimate, like anyone unknown.
+    let teamLevels: number[] | null = null;
+    let guestLevel = 0;
     const NEW_GUEST = 'new-guest';
-    const levels = await this.levelsOf([...remaining, { id: NEW_GUEST, userId: null }]);
-    const guestLevel = levels.get(NEW_GUEST)!;
-    for (const a of remaining) {
-      teamCounts[a.teamIndex]++;
-      teamLevels[a.teamIndex] += levels.get(a.id)!;
-    }
 
     for (let i = 0; i < holding.length; i++) {
       const guest = holding[i];
@@ -677,6 +691,12 @@ export class AttendancesService {
         continue;
       }
 
+      if (!teamLevels) {
+        const levels = await this.levelsOf([...remaining, { id: NEW_GUEST, userId: null }]);
+        guestLevel = levels.get(NEW_GUEST)!;
+        teamLevels = new Array(teamCount).fill(0);
+        for (const a of remaining) teamLevels[a.teamIndex] += levels.get(a.id)!;
+      }
       const minTeam = pickTeamForNewcomer(teamCounts, new Set(), teamLevels);
       teamCounts[minTeam]++;
       teamLevels[minTeam] += guestLevel;
