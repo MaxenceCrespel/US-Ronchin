@@ -351,3 +351,37 @@ CVE-2026-115791
 # publishes fixes, and drop the entries then.
 CVE-2026-91094
 CVE-2026-119586
+
+# Eight HIGH findings on the apps/api image (CI run of 2026-12-23, PR #23), all Debian 12
+# packages with an EMPTY Fixed Version column in the Trivy report (status affected, or
+# fix_deferred for cryptsetup). The Dockerfile already runs `apt-get upgrade`, so the installed
+# version is the newest bookworm offers: there is nothing to upgrade to yet.
+#   - CVE-2026-137717, CVE-2026-144715: krb5 1.20.1-2+deb12u5 (KDC stack exhaustion, kadmind
+#     set-key overflow). Server daemons only — same reasoning as the krb5 entries above: the
+#     image only carries the client libraries (via libcurl/libldap) and runs no Kerberos server.
+#   - CVE-2026-144713: krb5 auth_to_local principal matching. Only used by a service that
+#     accepts Kerberos/GSSAPI logins and maps principals to local accounts; the API
+#     authenticates with its own JWTs and never accepts or initiates a Kerberos login.
+#   - CVE-2026-146838: glibc 2.36-9+deb12u15 (libc6, libc-bin), overflow in the character
+#     conversion routines (iconv). Node and Chrome convert text through their bundled ICU, not
+#     glibc's iconv, and the API never calls iconv on input. The most generic of the lot:
+#     revisit first, as soon as Debian ships a fixed glibc.
+#   - CVE-2026-154197: libcryptsetup12 (LUKS cipher spec injected into a device-mapper table).
+#     Needs cryptsetup opening a crafted LUKS volume as root; the container runs as `app`,
+#     mounts no encrypted volume and never calls cryptsetup.
+#   - CVE-2026-149235: libnss3 2:3.87.1-1+deb12u4 (race condition / use-after-free). NSS is
+#     only there as one of Chrome's runtime libraries for the FFF scraper (see the libcups2
+#     entry); Node uses its own OpenSSL, and Chrome only visits one fixed, trusted FFF domain.
+#   - CVE-2026-154739, CVE-2026-154740: libsqlite3-0 3.40.1-2+deb12u2 (heap overflows, FTS5).
+#     Same reasoning as the other libsqlite3-0 entries above: the API stores everything in
+#     Postgres and never opens a SQLite database.
+# Revisit by rebuilding the image or checking `apt-cache policy libc6 libkrb5-3 libnss3
+# libsqlite3-0 libcryptsetup12` once Debian publishes fixes, and drop the entries then.
+CVE-2026-137717
+CVE-2026-144713
+CVE-2026-144715
+CVE-2026-146838
+CVE-2026-154197
+CVE-2026-149235
+CVE-2026-154739
+CVE-2026-154740

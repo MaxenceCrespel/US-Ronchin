@@ -10,6 +10,7 @@ import { PlayerSeparationRule } from '../users/entities/player-separation-rule.e
 import { SessionLockService } from '../trainings/session-lock.service';
 import { AttendancesService } from './attendances.service';
 import { AttendancesController } from './attendances.controller';
+import { StatsModule } from '../stats/stats.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { AttendancesController } from './attendances.controller';
       User,
       PlayerSeparationRule,
     ]),
+    StatsModule,
   ],
   controllers: [AttendancesController],
   providers: [AttendancesService, SessionLockService],

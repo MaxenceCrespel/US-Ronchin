@@ -7,9 +7,18 @@ import { AttendanceStatusChange } from './entities/attendance-status-change.enti
 import { TrainingSession } from '../trainings/entities/training-session.entity';
 import { TrainingTeamAssignment } from '../team-balancing/entities/training-team-assignment.entity';
 import { PlayerSubPosition, User } from '../users/entities/user.entity';
+import { BAND_BY_SUBPOSITION } from '../team-balancing/bands';
 import { PlayerSeparationRule } from '../users/entities/player-separation-rule.entity';
 import { SessionLockService } from '../trainings/session-lock.service';
-import { separatedPartnersOf, teamsForNewcomer } from '../team-balancing/team-placement';
+import {
+  assignmentLevels,
+  pickRebalanceMove,
+  pickRebalanceSwap,
+  pickTeamForNewcomer,
+  separatedPartnersOf,
+  teamsForNewcomer,
+} from '../team-balancing/team-placement';
+import { StatsService } from '../stats/stats.service';
 import {
   guestLabelFor,
   isEffectivelyPresent,
@@ -19,6 +28,9 @@ import {
   priorityRank,
 } from './attendance-cap';
 import { parisWallTimeToDate } from '../common/utils/paris-time';
+
+/** Level assumed for the team tie-breaks when nobody in the session has a known one. */
+const DEFAULT_LEVEL = 50;
 
 export interface GuestNameInput {
   firstName: string;
@@ -69,6 +81,7 @@ export class AttendancesService {
     @InjectRepository(PlayerSeparationRule)
     private readonly separationRulesRepository: Repository<PlayerSeparationRule>,
     private readonly lock: SessionLockService,
+    private readonly statsService: StatsService,
   ) {}
 
   /** The same service, bound to a transaction: every repository goes through `manager`, so
@@ -85,6 +98,7 @@ export class AttendancesService {
       manager.getRepository(TrainingTeamAssignment),
       manager.getRepository(PlayerSeparationRule),
       this.lock,
+      this.statsService,
     );
   }
 
@@ -164,6 +178,10 @@ export class AttendancesService {
     if (session.cancelled) {
       throw new BadRequestException('Cet entraînement est annulé');
     }
+    // Taken before anything below can touch the teams: a guest dropped from the list, a
+    // lower-ranked player bumped to the waitlist, or someone promoted from it all change the
+    // lineup just as much as this player's own answer does.
+    const lineupBefore = await this.lineupSignature(trainingSessionId);
 
     // Locked once the session starts. Teams are auto-generated earlier (1h30 before), but a
     // late declaration still has to work: a player turning PRESENT after that is placed on a
@@ -315,6 +333,13 @@ export class AttendancesService {
 
     await this.syncTeamMembership(trainingSessionId, userId, attendance);
     await this.syncGuestTeamMembership(trainingSessionId, attendance);
+    // Only while the teams are still a plan: once the session has started they are what was
+    // actually played (pointage, score, ranking), and only the coach moves anyone. And only
+    // when this answer actually changed who is on the teams — never reshuffling on its own a
+    // split nobody touched.
+    if (Date.now() < lockAt && (await this.lineupSignature(trainingSessionId)) !== lineupBefore) {
+      await this.rebalanceTeams(trainingSessionId);
+    }
 
     return attendance;
   }
@@ -391,7 +416,8 @@ export class AttendancesService {
 
     const teamCount = Math.max(2, Math.max(...existingAssignments.map((a) => a.teamIndex)) + 1);
     const partners = separatedPartnersOf(userId, await this.separationRulesRepository.find());
-    const teamIndex = teamsForNewcomer(existingAssignments, teamCount, partners);
+    const levels = await this.levelsOf(existingAssignments);
+    const teamIndex = teamsForNewcomer(existingAssignments, teamCount, partners, (a) => levels.get(a.id)!);
 
     await this.assignmentsRepository.save(
       this.assignmentsRepository.create({
@@ -425,7 +451,12 @@ export class AttendancesService {
     // No cap any more is just "room for everyone": same promotion with an unlimited ceiling,
     // so removing the limit clears the waitlist instead of leaving people stuck behind a cap
     // that no longer exists.
+    const lineupBefore = await this.lineupSignature(trainingSessionId);
     await this.promoteWaitlist(trainingSessionId, cap ?? Number.POSITIVE_INFINITY);
+    const lockAt = parisWallTimeToDate(session.date, session.startTime).getTime();
+    if (Date.now() < lockAt && (await this.lineupSignature(trainingSessionId)) !== lineupBefore) {
+      await this.rebalanceTeams(trainingSessionId);
+    }
   }
 
   /** Headcount just freed up — fills it as far as it goes, one unit of demand at a time:
@@ -505,6 +536,88 @@ export class AttendancesService {
     }
   }
 
+  /** Level of each assignment for the team tie-breaks (see assignmentLevels). */
+  private async levelsOf(assignments: { id: string; userId: string | null }[]): Promise<Map<string, number>> {
+    return assignmentLevels(assignments, await this.trainingLevels(), DEFAULT_LEVEL);
+  }
+
+  /** Training level per player. getPlayerStats() goes over every session, so it runs at most
+   * once per request: each request works on its own instance (see within), and the levels it
+   * needs don't change while it runs. */
+  private trainingLevelsOnce: Promise<Map<string, number>> | null = null;
+  private trainingLevels(): Promise<Map<string, number>> {
+    this.trainingLevelsOnce ??= this.statsService
+      .getPlayerStats()
+      .then((stats) => new Map(stats.map((p) => [p.userId, p.trainingLevel])));
+    return this.trainingLevelsOnce;
+  }
+
+  /** Who is on which team, as one comparable string — to tell whether an answer changed the teams. */
+  private async lineupSignature(trainingSessionId: string): Promise<string> {
+    const assignments = await this.assignmentsRepository.find({ where: { trainingSessionId } });
+    return assignments
+      .map((a) => `${a.id}:${a.teamIndex}`)
+      .sort()
+      .join(',');
+  }
+
+  /** After the teams changed: first the headcounts are brought back within one player by moving
+   * as few people as possible (see pickRebalanceMove) — a drop-out no longer leaves 6 against 4;
+   * then, if the averages are still clearly apart (a strong late arrival who had to join the
+   * stronger side), one swap of two players of the same line evens them out (see
+   * pickRebalanceSwap). No-op when no teams exist or they are already balanced. */
+  private async rebalanceTeams(trainingSessionId: string): Promise<void> {
+    const assignments = await this.assignmentsRepository.find({
+      where: { trainingSessionId },
+      relations: { user: true },
+    });
+    if (assignments.length === 0) return;
+    const teamCount = Math.max(2, Math.max(...assignments.map((a) => a.teamIndex)) + 1);
+    const rules = await this.separationRulesRepository.find();
+    const levels = await this.levelsOf(assignments);
+    const candidate = (a: TrainingTeamAssignment) => ({
+      id: a.id,
+      userId: a.userId,
+      teamIndex: a.teamIndex,
+      level: levels.get(a.id)!,
+      goalkeeper:
+        a.guestPosition === PlayerSubPosition.GOALKEEPER ||
+        (a.user?.positions ?? []).includes(PlayerSubPosition.GOALKEEPER),
+      joinedAt: a.teamJoinedAt ? new Date(a.teamJoinedAt).getTime() : 0,
+    });
+    // The line of their main (first-listed) position, the guest's declared one for a guest.
+    const bandOf = (a: TrainingTeamAssignment) => {
+      const main = a.guestPosition ?? a.user?.positions?.[0];
+      return main ? BAND_BY_SUBPOSITION[main] : null;
+    };
+    // One drop-out opens a gap of two at most, so a single move is the normal case; the bound
+    // only guards against a loop on inconsistent data.
+    for (let i = 0; i < assignments.length; i++) {
+      const move = pickRebalanceMove(assignments.map(candidate), teamCount, rules);
+      if (!move) break;
+      const moved = assignments.find((a) => a.id === move.id)!;
+      moved.teamIndex = move.toTeam;
+      moved.teamJoinedAt = new Date();
+      await this.assignmentsRepository.save(moved);
+    }
+
+    const swap = pickRebalanceSwap(
+      assignments.map((a) => ({ ...candidate(a), band: bandOf(a) })),
+      teamCount,
+      rules,
+    );
+    if (!swap) return;
+    for (const [id, teamIndex] of [
+      [swap.a, swap.aToTeam],
+      [swap.b, swap.bToTeam],
+    ] as const) {
+      const swapped = assignments.find((a) => a.id === id)!;
+      swapped.teamIndex = teamIndex;
+      swapped.teamJoinedAt = new Date();
+      await this.assignmentsRepository.save(swapped);
+    }
+  }
+
   /** Brings one row's guests in line with the teams, once teams exist: every guest holding a
    * place (the first `confirmedGuestCount` of the declared list) has a team slot, placed on
    * the currently smallest team like a late-arriving player, and a guest who no longer holds
@@ -549,6 +662,11 @@ export class AttendancesService {
     const teamCount = Math.max(2, Math.max(...existingAssignments.map((a) => a.teamIndex)) + 1);
     const teamCounts = new Array(teamCount).fill(0);
     for (const a of remaining) teamCounts[a.teamIndex]++;
+    // Levels only matter once a guest actually needs a new slot — most answers place none.
+    // A guest has no level of their own: counted at the session's estimate, like anyone unknown.
+    let teamLevels: number[] | null = null;
+    let guestLevel = 0;
+    const NEW_GUEST = 'new-guest';
 
     for (let i = 0; i < holding.length; i++) {
       const guest = holding[i];
@@ -573,11 +691,15 @@ export class AttendancesService {
         continue;
       }
 
-      let minTeam = 0;
-      for (let t = 1; t < teamCount; t++) {
-        if (teamCounts[t] < teamCounts[minTeam]) minTeam = t;
+      if (!teamLevels) {
+        const levels = await this.levelsOf([...remaining, { id: NEW_GUEST, userId: null }]);
+        guestLevel = levels.get(NEW_GUEST)!;
+        teamLevels = new Array(teamCount).fill(0);
+        for (const a of remaining) teamLevels[a.teamIndex] += levels.get(a.id)!;
       }
+      const minTeam = pickTeamForNewcomer(teamCounts, new Set(), teamLevels);
       teamCounts[minTeam]++;
+      teamLevels[minTeam] += guestLevel;
       await this.assignmentsRepository.save(
         this.assignmentsRepository.create({
           trainingSessionId,

@@ -130,6 +130,32 @@ describe('training flow (real stack)', () => {
     expect(teams.body.some((a: { userId: string }) => a.userId === late.user.id)).toBe(true);
   });
 
+  it('two drop-outs from the same team: one player crosses over so the teams stay even', async () => {
+    const before = await t.http().get(`/api/training-sessions/${sessionId}/teams`).set(bearer(coach.token));
+    const tokenOf = new Map(players.map((p) => [p.user.id, p.token]));
+    const count = (body: { teamIndex: number }[]) => [0, 1].map((i) => body.filter((a) => a.teamIndex === i).length);
+    expect(count(before.body)).toEqual([5, 5]);
+    const leaving = (before.body as { userId: string | null; teamIndex: number }[])
+      .filter((a) => a.teamIndex === 0 && a.userId && tokenOf.has(a.userId))
+      .slice(0, 2);
+    expect(leaving).toHaveLength(2);
+    for (const a of leaving) {
+      const res = await t
+        .http()
+        .put(`/api/training-sessions/${sessionId}/attendance`)
+        .set(bearer(tokenOf.get(a.userId!)!))
+        .send({ status: 'ABSENT' });
+      expect(res.status).toBe(200);
+    }
+    const after = await t.http().get(`/api/training-sessions/${sessionId}/teams`).set(bearer(coach.token));
+    // 3 v 5 would be left without the rebalance; exactly one player moved across.
+    expect(count(after.body)).toEqual([4, 4]);
+    const switched = (after.body as { id: string; teamIndex: number }[]).filter(
+      (a) => before.body.find((b: { id: string }) => b.id === a.id)?.teamIndex !== a.teamIndex,
+    );
+    expect(switched).toHaveLength(1);
+  });
+
   it('coach: move, remove, add-player, walk-in, delete all', async () => {
     const teams = await t.http().get(`/api/training-sessions/${sessionId}/teams`).set(bearer(coach.token));
     const first = teams.body[0];
